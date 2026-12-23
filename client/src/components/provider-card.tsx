@@ -13,8 +13,9 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { showErrorModal } from "@/components/error-modal";
-import { getProviderCardPrice, type ProviderPriceDisplay } from "@/lib/currency";
+import { useCurrency, getCurrencyConfigForCountry, type ProviderPriceDisplay } from "@/lib/currency";
 import { localizeMedicalTerm } from "@/lib/medical-localization";
+import { localizeClinicName, localizePersonName, localizePlace } from "@shared/display-localization";
 
 interface ProviderCardProps {
   provider: ProviderWithUser;
@@ -22,7 +23,8 @@ interface ProviderCardProps {
 }
 
 export function ProviderCard({ provider, nextAvailable }: ProviderCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const localize = (value: unknown) => localizeMedicalTerm(value, t);
   const localizedNextAvailable = nextAvailable
     ?.replace(/^Today\b/, t("member_time.today", "Today"))
@@ -32,20 +34,22 @@ export function ProviderCard({ provider, nextAvailable }: ProviderCardProps) {
   const { toast } = useToast();
   const isPatient = isAuthenticated && user?.role === "patient";
 
-  // Prices are shown in the provider's own country currency so a patient
-  // browsing in any language always sees the provider's local denomination.
+  const { formatConverted } = useCurrency();
   const providerCountry = (provider as any).countryCode as string | undefined;
+  const providerNativeCurrency = getCurrencyConfigForCountry(providerCountry).code;
 
   // Price label — strictly derived from minServicePrice (lowest active service
-  // price, batch-computed server-side). consultationFee is NOT used here so the
-  // card always reflects what patients will actually pay for a listed service.
-  // null minServicePrice → provider has no active services → "Contact for prices".
+  // price, batch-computed server-side), converted for display into the user's
+  // preferred currency.
   const minServicePrice = (provider as any).minServicePrice;
   const serviceCount: number = (provider as any).serviceCount ?? 0;
-  const priceLabel = useMemo<ProviderPriceDisplay>(
-    () => getProviderCardPrice(minServicePrice, providerCountry),
-    [minServicePrice, providerCountry],
-  );
+  const priceLabel = useMemo<ProviderPriceDisplay>(() => {
+    if (minServicePrice == null) return { kind: "contact" };
+    const min = Number(minServicePrice);
+    if (!Number.isFinite(min)) return { kind: "contact" };
+    if (min <= 0) return { kind: "free" };
+    return { kind: "from", text: formatConverted(min, providerNativeCurrency) };
+  }, [minServicePrice, providerNativeCurrency, formatConverted]);
 
   // avgResponseMinutes comes from the providers list batch aggregate; no extra
   // per-card fetch needed when browsing the listing.
@@ -123,10 +127,14 @@ export function ProviderCard({ provider, nextAvailable }: ProviderCardProps) {
   const providerCategory = (provider as any).providerCategory as string | undefined;
   // Prepend short academic titles (e.g. "Dr.") to the name for a polished look
   const baseFullName = `${provider.user.firstName ?? ""} ${provider.user.lastName ?? ""}`.trim();
-  const prefixedName = cardDisplayTitle && cardDisplayTitle.length <= 8 && cardDisplayTitle.endsWith(".")
-    ? `${cardDisplayTitle} ${baseFullName}`
-    : baseFullName;
-  const displayName = isClinic && clinicName ? clinicName : prefixedName;
+  const localizedPerson = localizePersonName(baseFullName, activeLng);
+  const localizedTitlePrefix = cardDisplayTitle && cardDisplayTitle.length <= 10 && cardDisplayTitle.endsWith(".")
+    ? localizePersonName(localize(cardDisplayTitle), activeLng)
+    : "";
+  const prefixedName = localizedTitlePrefix && !localizedPerson.startsWith(localizedTitlePrefix)
+    ? `${localizedTitlePrefix} ${localizedPerson}`
+    : localizedPerson;
+  const displayName = isClinic && clinicName ? localizeClinicName(clinicName, activeLng) : prefixedName;
 
   const getInitials = () => {
     if (isClinic && clinicName) {
@@ -242,7 +250,7 @@ export function ProviderCard({ provider, nextAvailable }: ProviderCardProps) {
               {provider.user.city && (
                 <div className="flex items-center gap-1 text-muted-foreground">
                   <MapPin className="h-4 w-4" />
-                  <span className="truncate max-w-[120px]">{provider.user.city}</span>
+                  <span className="truncate max-w-[120px]">{localizePlace(provider.user.city, activeLng)}</span>
                 </div>
               )}
             </div>
@@ -263,7 +271,7 @@ export function ProviderCard({ provider, nextAvailable }: ProviderCardProps) {
                     <span className="font-medium">
                       {label}
                       {key === "home_visit" && homeRadiusKm && homeRadiusKm > 0 && (
-                        <span className="text-muted-foreground font-normal ml-1 text-xs">({homeRadiusKm}km)</span>
+                        <span className="text-muted-foreground font-normal ms-1 text-xs">({homeRadiusKm} {t("common.km_unit", { defaultValue: "km" })})</span>
                       )}
                     </span>
                   </div>
@@ -299,7 +307,7 @@ export function ProviderCard({ provider, nextAvailable }: ProviderCardProps) {
                   "{topReview.comment}"
                 </p>
                 <p className="text-[11px] text-muted-foreground">
-                  — {topReview.patient?.firstName ?? t("common.patient", "Member")}
+                  — {topReview.patient?.firstName ? localizePersonName(topReview.patient.firstName, activeLng) : t("common.patient", "Member")}
                 </p>
               </div>
             )}

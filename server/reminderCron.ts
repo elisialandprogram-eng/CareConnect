@@ -5,7 +5,7 @@ import { getStripe } from "./stripe";
 import { log } from "./index";
 import { notify, dispatchNotification } from "./services/notification-dispatcher";
 import { storage } from "./storage";
-import { normalizeLang } from "./services/i18n";
+import { formatLocalizedDate, normalizeLang } from "./services/i18n";
 import { withJobTracking } from "./lib/cronState";
 import { logScheduler } from "./lib/logger";
 import { scheduler } from "./lib/scheduler";
@@ -480,6 +480,12 @@ async function sendOverdueInvoiceReminders() {
     if (!patient) continue;
     try {
       const dueIso = new Date(inv.dueDate).toISOString().slice(0, 10);
+      const patientLang = normalizeLang(patient.languagePreference);
+      const dueDateLocalized = formatLocalizedDate(inv.dueDate, patientLang, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
       const remindersBefore = inv.reminderCount ?? 0;
       const ordinal = remindersBefore === 0 ? "" : ` (reminder #${remindersBefore + 1})`;
       // Invoice totals are already denominated in the booking/provider
@@ -489,12 +495,19 @@ async function sendOverdueInvoiceReminders() {
         (inv as any).currency
         || countryCurrency((inv as any).countryCode)
         || "USD";
+      const formattedAmount = formatLocal(Number(inv.totalAmount), invoiceCurrency);
       await dispatchNotification({
         userId: patient.id,
         eventKey: "invoice.overdue",
         title: `Reminder: Invoice ${inv.invoiceNumber} is overdue${ordinal}`,
-        body: `Hello ${patient.firstName}, your invoice ${inv.invoiceNumber} for ${formatLocal(Number(inv.totalAmount), invoiceCurrency)} was due on ${dueIso} and is still unpaid. Please log in to settle it at your earliest convenience.`,
-        data: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber, dueDate: dueIso },
+        body: `Hello ${patient.firstName}, your invoice ${inv.invoiceNumber} for ${formattedAmount} was due on ${dueDateLocalized} and is still unpaid. Please log in to settle it at your earliest convenience.`,
+        data: {
+          invoiceId: inv.id,
+          invoiceNumber: inv.invoiceNumber,
+          dueDate: dueDateLocalized,
+          dueDateIso: dueIso,
+          formattedAmount,
+        },
       });
       await storage.markInvoiceReminderSent(inv.id);
       sent++;

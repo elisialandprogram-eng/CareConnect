@@ -3,6 +3,7 @@ import { useParams, useLocation, Link } from "wouter";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { QK } from "@/lib/query-keys";
 import { useTranslation } from "react-i18next";
+import { localizePersonName, localizePlace } from "@shared/display-localization";
 import { reportStatusLabel } from "@/lib/report-localization";
 import { Header } from "@/components/header";
 import { Footer } from "@/components/footer";
@@ -171,11 +172,12 @@ export default function BookingConfirmation() {
   const params = useParams<{ appointmentId: string }>();
   const appointmentId = params.appointmentId;
   const [, navigate] = useLocation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const localize = (value: unknown) => localizeMedicalTerm(value, t);
   const { toast } = useToast();
   const { isAuthenticated, isLoading: authLoading } = useAuth();
-  const { format: fmtMoney } = useCurrency();
+  const { format: fmtMoney, formatConverted } = useCurrency();
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -256,8 +258,9 @@ export default function BookingConfirmation() {
   const providerName = useMemo(() => {
     if (!appt?.provider?.user) return t("booking_confirmation.practitioner_fallback", "Practitioner");
     const u = appt.provider.user;
-    return `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim() || u.email || t("booking_confirmation.practitioner_fallback", "Practitioner");
-  }, [appt, t]);
+    const raw = `${u.firstName ?? ""} ${u.lastName ?? ""}`.trim();
+    return raw ? localizePersonName(raw, activeLng) : (u.email || t("booking_confirmation.practitioner_fallback", "Practitioner"));
+  }, [appt, t, activeLng]);
 
   const serviceName = localize(appt?.service?.name) || t("booking_confirmation.consultation_fallback", "Consultation");
 
@@ -292,9 +295,15 @@ export default function BookingConfirmation() {
     const match = exact[normalized];
     if (match) return String(t(match[0], match[1]));
     const serviceTax = trimmed.match(/^service tax\s*\((.+)\)$/i);
-    if (serviceTax) return String(t("patient_sweep.booking_service_tax", "Service tax ({{rate}}%)", { rate: serviceTax[1] }));
+    if (serviceTax) {
+      const cleanRate = serviceTax[1].replace(/\s*[%٪]\s*$/g, "").trim();
+      return String(t("patient_sweep.booking_service_tax", "Service tax ({{rate}}%)", { rate: cleanRate }));
+    }
     const platformTax = trimmed.match(/^platform tax\s*\((.+)\)$/i);
-    if (platformTax) return String(t("patient_sweep.booking_platform_tax", "Platform tax ({{rate}}%)", { rate: platformTax[1] }));
+    if (platformTax) {
+      const cleanRate = platformTax[1].replace(/\s*[%٪]\s*$/g, "").trim();
+      return String(t("patient_sweep.booking_platform_tax", "Platform tax ({{rate}}%)", { rate: cleanRate }));
+    }
     const promo = trimmed.match(/^promo\s*\((.+)\)$/i);
     if (promo) return `${t("patient_sweep.booking_promo_discount", "Promo discount")} (${promo[1]})`;
     return trimmed;
@@ -329,11 +338,13 @@ export default function BookingConfirmation() {
 
   const locationLine: string | null = useMemo(() => {
     if (!appt) return null;
-    if (appt.visitType === "home") return appt.patientAddress || null;
-    if (appt.visitType === "clinic")
-      return appt.provider?.primaryServiceLocation || appt.provider?.city || null;
+    if (appt.visitType === "home") return appt.patientAddress ? localizePlace(appt.patientAddress, activeLng) : null;
+    if (appt.visitType === "clinic") {
+      const raw = appt.provider?.primaryServiceLocation || appt.provider?.city || null;
+      return raw ? localizePlace(raw, activeLng) : null;
+    }
     return null;
-  }, [appt]);
+  }, [appt, activeLng]);
 
   const lat: number | null = appt?.patientLatitude ?? null;
   const lng: number | null = appt?.patientLongitude ?? null;
@@ -359,7 +370,7 @@ export default function BookingConfirmation() {
   // All appointment amounts (total, priceLines) are in booking currency (HUF/IRR/USD),
   // NOT in USD. Use formatInCurrency so we never double-multiply by the exchange rate.
   const bookingCurrency = appt?.displayCurrency ?? (appt as any)?.payment?.displayCurrency ?? "USD";
-  const fmtAmt = (n: number) => formatInCurrency(n, bookingCurrency);
+  const fmtAmt = (n: number) => formatConverted(n, bookingCurrency);
   const canonicalPayment = (appt as any)?.payment;
   const displayPaymentStatus = canonicalPayment?.status as string | undefined;
   const displayPaymentMethod = String(canonicalPayment?.paymentMethod || "").toLowerCase();
@@ -610,7 +621,7 @@ export default function BookingConfirmation() {
                 className="h-7 w-7 p-0"
                 onClick={copyAppointmentId}
                 data-testid="button-copy-appointment-id"
-                aria-label="Copy appointment ID"
+                aria-label={t("booking_confirmation.copy_appointment_id", "Copy appointment ID")}
               >
                 {copied ? (
                   <Check className="h-3.5 w-3.5 text-emerald-600" />
@@ -685,7 +696,7 @@ export default function BookingConfirmation() {
                           }}
                           className="text-amber-500 hover:text-amber-700 dark:hover:text-amber-300"
                           data-testid="button-copy-cash-reference"
-                          aria-label="Copy reference"
+                          aria-label={t("booking_confirmation.copy_reference", "Copy reference")}
                         >
                           {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                         </button>
@@ -693,7 +704,7 @@ export default function BookingConfirmation() {
                     </div>
                   </div>
                   <p className="text-xs text-amber-600 dark:text-amber-500 mt-3 italic">
-                    Tip: Screenshot this page or note your reference number — you'll need it at the appointment.
+                    {t("booking_confirmation.reference_tip", "Tip: Screenshot this page or note your reference number — you'll need it at the appointment.")}
                   </p>
                 </div>
               </div>
@@ -876,7 +887,7 @@ export default function BookingConfirmation() {
           <CardContent className="pt-6 flex flex-wrap gap-2">
             <Button asChild data-testid="button-view-appointment">
               <Link href={`/appointments/${appt.id}`}>
-                {t("booking_confirmation.view_appointment", "View appointment")} <ArrowRight className="h-4 w-4 ml-2" />
+                {t("booking_confirmation.view_appointment", "View appointment")} <ArrowRight className="h-4 w-4 ms-2 rtl:rotate-180" />
               </Link>
             </Button>
             {canReschedule && (
@@ -900,7 +911,7 @@ export default function BookingConfirmation() {
             )}
             <Button asChild variant="outline" data-testid="button-download-invoice">
               <a
-                href={`/api/invoices/by-appointment/${appt.id}/download`}
+                href={`/api/invoices/by-appointment/${appt.id}/download?lang=${encodeURIComponent(activeLng)}`}
                 target="_blank"
                 rel="noopener noreferrer"
               >

@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { reportDocumentTypeLabel, reportStatusLabel, reportVisitTypeLabel } from "@/lib/report-localization";
 import { localizeMedicalTerm } from "@/lib/medical-localization";
+import { localizeClinicName, localizePersonName } from "@shared/display-localization";
 import { Link, useLocation } from "wouter";
 import { useAuth } from "@/lib/auth";
 import { useCurrency } from "@/lib/currency";
@@ -195,7 +196,7 @@ function AlertItem({ icon: Icon, color, label, desc, href }: {
       </div>
       {href && (
         <Link href={href}>
-          <ChevronRight className="w-4 h-4 flex-shrink-0 mt-0.5 opacity-60" />
+          <ChevronRight className="w-4 h-4 flex-shrink-0 mt-0.5 opacity-60 rtl:rotate-180" />
         </Link>
       )}
     </div>
@@ -204,7 +205,8 @@ function AlertItem({ icon: Icon, color, label, desc, href }: {
 
 function AppointmentRow({ appt }: { appt: Appointment }) {
   const [, navigate] = useLocation();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const VisitIcon = VISIT_ICON[appt.visitType ?? "clinic"] ?? MapPin;
   const statusCls = STATUS_COLOR[appt.status] ?? "bg-muted text-muted-foreground";
   const isVideo = appt.visitType === "online" && appt.videoRoomUrl;
@@ -215,8 +217,8 @@ function AppointmentRow({ appt }: { appt: Appointment }) {
         <User className="w-4 h-4 text-primary" />
       </div>
       <div className="flex-1 min-w-0">
-        <p className="text-sm font-semibold text-foreground truncate">{patientName(appt)}</p>
-        <p className="text-xs text-muted-foreground truncate">{appt.serviceName ?? t("provider_sweep.appointment", "Appointment")}</p>
+        <p className="text-sm font-semibold text-foreground truncate">{localizePersonName(patientName(appt), activeLng)}</p>
+        <p className="text-xs text-muted-foreground truncate">{appt.serviceName ? localizeMedicalTerm(appt.serviceName, t) : t("provider_sweep.appointment", "Appointment")}</p>
       </div>
       <div className="flex flex-col items-end gap-1 flex-shrink-0">
         <div className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -239,7 +241,7 @@ function AppointmentRow({ appt }: { appt: Appointment }) {
           </Button>
         )}
         <Button size="sm" variant="ghost" className="h-7 px-2 text-xs rounded-lg" onClick={() => navigate(`/appointments/${appt.id}`)} data-testid={`button-open-appt-${appt.id}`}>
-          <ChevronRight className="w-3.5 h-3.5" />
+          <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
         </Button>
       </div>
     </div>
@@ -264,7 +266,8 @@ function QuickAction({ icon: Icon, label, href, color }: {
 // ── Main ──────────────────────────────────────────────────────────────────────
 export default function ProviderHome() {
   const { user } = useAuth();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const { format: formatAmount } = useCurrency();
 
   // ── Queries ──────────────────────────────────────────────────────────────
@@ -399,7 +402,7 @@ export default function ProviderHome() {
   const currentMessage = useRotating(contextMessages, 8000);
 
   const providerDisplayName = user
-    ? `${user.firstName ?? ""} ${user.lastName ?? ""}`.trim()
+    ? localizePersonName(`${user.firstName ?? ""} ${user.lastName ?? ""}`.trim(), activeLng)
     : t("provider_dashboard.doctor", "Doctor");
 
   const specialty = localizeProviderSpecialty(
@@ -422,7 +425,7 @@ export default function ProviderHome() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h1 className="text-xl font-bold" data-testid="text-provider-greeting">
-                  {greetingWord((key, fallback, options) => String(t(key, fallback, options)))}, {providerProfile?.displayTitle?.endsWith(".") ? `${providerProfile.displayTitle} ${providerDisplayName}` : providerDisplayName}
+                  {greetingWord((key, fallback, options) => String(t(key, fallback, options)))}, {providerProfile?.displayTitle?.endsWith(".") ? `${localizePersonName(localizeMedicalTerm(providerProfile.displayTitle, t), activeLng)} ${providerDisplayName}` : providerDisplayName}
                 </h1>
                 {providerProfile?.isVerified && (
                   <Badge className="bg-white/20 text-white border-white/30 text-xs px-2 py-0.5" data-testid="badge-verified">
@@ -433,7 +436,7 @@ export default function ProviderHome() {
               <p className="text-sm text-white/70 mt-0.5">{specialty}</p>
               {providerProfile?.clinicName && (
                 <p className="text-xs text-white/60 mt-0.5 flex items-center gap-1">
-                  <MapPin className="w-3 h-3" /> {providerProfile.clinicName}
+                  <MapPin className="w-3 h-3" /> {localizeClinicName(providerProfile.clinicName, activeLng)}
                 </p>
               )}
               <p className="text-sm text-white/90 mt-3 italic font-medium" data-testid="text-context-message">
@@ -543,7 +546,7 @@ export default function ProviderHome() {
                 )}
                 <Button variant="outline" className="w-full rounded-xl gap-2 text-sm" asChild data-testid="button-view-all-appointments">
                   <Link href="/provider/dashboard">
-                     {t("provider_dashboard.view_all_appointments", "View all appointments")} <ChevronRight className="w-4 h-4" />
+                     {t("provider_dashboard.view_all_appointments", "View all appointments")} <ChevronRight className="w-4 h-4 rtl:rotate-180" />
                   </Link>
                 </Button>
               </div>
@@ -591,7 +594,7 @@ export default function ProviderHome() {
                     {r.rating}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-semibold text-foreground">{r.patientName ?? t("provider_sweep.member", "Member")}</p>
+                    <p className="text-xs font-semibold text-foreground">{r.patientName ? localizePersonName(r.patientName, activeLng) : t("provider_sweep.member", "Member")}</p>
                     {r.comment && <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2">{r.comment}</p>}
                     {!r.reply && (
                       <span className="inline-block mt-1 text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-400 font-medium">
@@ -604,7 +607,7 @@ export default function ProviderHome() {
               ))}
               <Button variant="outline" className="w-full rounded-xl gap-2 text-sm" asChild data-testid="button-view-reviews">
                 <Link href="/provider/dashboard">
-                   {t("provider_dashboard.manage_reviews", "Manage reviews")} <ChevronRight className="w-4 h-4" />
+                   {t("provider_dashboard.manage_reviews", "Manage reviews")} <ChevronRight className="w-4 h-4 rtl:rotate-180" />
                 </Link>
               </Button>
             </div>
@@ -620,7 +623,7 @@ export default function ProviderHome() {
             </div>
             <Button variant="ghost" size="sm" className="text-xs h-7 rounded-xl gap-1" asChild>
               <Link href="/provider/earnings">
-                 {t("provider_dashboard.view_earnings", "View earnings")} <ArrowRight className="w-3 h-3" />
+                 {t("provider_dashboard.view_earnings", "View earnings")} <ArrowRight className="w-3 h-3 rtl:rotate-180" />
               </Link>
             </Button>
           </div>
@@ -689,7 +692,7 @@ export default function ProviderHome() {
               })}
               <Button variant="outline" className="w-full rounded-xl gap-2 text-sm mt-1" asChild data-testid="button-manage-docs">
                 <Link href="/provider/dashboard">
-                   {t("provider_dashboard.manage_documents", "Manage documents")} <ChevronRight className="w-4 h-4" />
+                   {t("provider_dashboard.manage_documents", "Manage documents")} <ChevronRight className="w-4 h-4 rtl:rotate-180" />
                 </Link>
               </Button>
             </div>
@@ -713,9 +716,9 @@ export default function ProviderHome() {
                     {i < recentActivity.slice(0, 5).length - 1 && <div className="w-px flex-1 bg-border mt-1 min-h-[16px]" />}
                   </div>
                   <div className="flex-1 pb-1">
-                    <p className="text-sm font-medium text-foreground">{patientName(appt)}</p>
+                    <p className="text-sm font-medium text-foreground">{localizePersonName(patientName(appt), activeLng)}</p>
                     <p className="text-xs text-muted-foreground">
-                       {appt.serviceName ?? t("provider_sweep.appointment", "Appointment")} · <span>{reportStatusLabel(t, appt.status)}</span>
+                       {appt.serviceName ? localizeMedicalTerm(appt.serviceName, t) : t("provider_sweep.appointment", "Appointment")} · <span>{reportStatusLabel(t, appt.status)}</span>
                     </p>
                     <p className="text-[10px] text-muted-foreground/60 mt-0.5">{relativeLabel(appt.startAt, (key, fallback, options) => String(t(key, fallback, options)))}</p>
                   </div>
@@ -755,7 +758,7 @@ export default function ProviderHome() {
           </div>
           <Button className="rounded-xl gap-2 flex-shrink-0" asChild data-testid="button-open-full-workspace">
             <Link href="/provider/dashboard">
-               {t("provider_dashboard.open", "Open")} <ArrowRight className="w-4 h-4" />
+               {t("provider_dashboard.open", "Open")} <ArrowRight className="w-4 h-4 rtl:rotate-180" />
             </Link>
           </Button>
         </div>

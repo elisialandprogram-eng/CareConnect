@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 import { motion } from "framer-motion";
 import { Header } from "@/components/header";
@@ -21,10 +22,20 @@ import { useAuth } from "@/lib/auth";
 import { apiRequest } from "@/lib/queryClient";
 import {
   Loader2, Eye, EyeOff, ShieldCheck, Stethoscope,
-  BadgeCheck, Lock, Sparkles, CheckCircle2,
+  BadgeCheck, Lock, Sparkles, CheckCircle2, FileText,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useTranslation } from "react-i18next";
+import { GoogleAuthButton } from "@/components/google-auth-button";
+import {
+  LegalConsentModal,
+  type PublicLegalDocument,
+} from "@/components/legal/LegalConsentModal";
+import {
+  CONSENT_CONFIGS,
+  matchLegalDocument,
+  type ConsentFieldName,
+} from "@/lib/legal-consent-map";
 
 function getPasswordStrength(pw: string): { level: 0 | 1 | 2 | 3; key: string } {
   if (pw.length < 6) return { level: 0, key: "strength_weak" };
@@ -37,7 +48,7 @@ function getPasswordStrength(pw: string): { level: 0 | 1 | 2 | 3; key: string } 
 }
 
 export default function Register() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [, navigate] = useLocation();
   const searchParams = useSearch();
   const params = new URLSearchParams(searchParams);
@@ -51,6 +62,7 @@ export default function Register() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [referralCode] = useState(refParam);
   const [referrerName, setReferrerName] = useState<string | null>(null);
+  const [activeConsentField, setActiveConsentField] = useState<ConsentFieldName | null>(null);
 
   useEffect(() => {
     if (!referralCode) return;
@@ -87,7 +99,7 @@ export default function Register() {
       return d.treatmentConsent && d.privacyConsent && d.telemedicineConsent && d.termsConsent && d.declarationConsent;
     }
     return true;
-  }, { message: "Required", path: ["declarationConsent"] });
+  }, { message: t("auth.consent_required_error"), path: ["declarationConsent"] });
 
   type RegisterFormData = z.infer<typeof registerSchema>;
 
@@ -104,11 +116,67 @@ export default function Register() {
   });
 
   const selectedRole = form.watch("role");
+  const selectedCountry = form.watch("countryCode") || "HU";
+  const activeLang = (i18n.resolvedLanguage || i18n.language || "en").split("-")[0];
+
+  const { data: legalDocs = [], isLoading: isLegalDocsLoading } = useQuery<PublicLegalDocument[]>({
+    queryKey: ["/api/legal/documents", "patient", selectedCountry, activeLang],
+    queryFn: async () => {
+      const res = await fetch(
+        `/api/legal/documents?role=patient&countryCode=${encodeURIComponent(selectedCountry)}&lang=${encodeURIComponent(activeLang)}`,
+        { credentials: "include" }
+      );
+      if (!res.ok) return [];
+      const rows = await res.json();
+      return Array.isArray(rows) ? rows : [];
+    },
+    staleTime: 60_000,
+    enabled: selectedRole === "patient",
+    refetchInterval: (query) => {
+      const rows = (query.state.data as Array<any> | undefined) ?? [];
+      return rows.some((d) => d?.translation_pending) ? 4000 : false;
+    },
+  });
+
+  const matchedDocs = useMemo(() => {
+    const map = {} as Record<ConsentFieldName, PublicLegalDocument | null>;
+    for (const cfg of CONSENT_CONFIGS) {
+      map[cfg.field] = matchLegalDocument(legalDocs, cfg, selectedCountry);
+    }
+    return map;
+  }, [legalDocs, selectedCountry]);
+
+  const activeConsentConfig = activeConsentField
+    ? CONSENT_CONFIGS.find((c) => c.field === activeConsentField) ?? null
+    : null;
+  const activeLegalDoc = activeConsentField ? matchedDocs[activeConsentField] : null;
 
   const onSubmit = async (data: RegisterFormData) => {
     setIsLoading(true);
     try {
-      const payload = referralCode ? { ...data, referralCode } : data;
+      const legalAcceptances =
+        data.role === "patient"
+          ? CONSENT_CONFIGS.flatMap((cfg) => {
+              if (!data[cfg.field]) return [];
+              const doc = matchedDocs[cfg.field];
+              if (!doc?.id || !doc?.current_version_id) return [];
+              return [
+                {
+                  documentId: doc.id,
+                  versionId: doc.current_version_id,
+                  consentType: cfg.consentType,
+                },
+              ];
+            })
+          : [];
+
+      const activeLang = (i18n.language || "en").slice(0, 5);
+      const payload = {
+        ...data,
+        language: activeLang,
+        ...(legalAcceptances.length > 0 ? { legalAcceptances } : {}),
+        ...(referralCode ? { referralCode } : {}),
+      };
       const result = (await register(payload as any)) as any;
       if (!result) throw new Error("Registration failed");
 
@@ -122,19 +190,20 @@ export default function Register() {
       if (!newUser) throw new Error("Registration failed");
 
       if (data.role === "patient") {
-        const consentTypes = [
-          { type: "treatment", accepted: data.treatmentConsent },
-          { type: "privacy", accepted: data.privacyConsent },
-          { type: "telemedicine", accepted: data.telemedicineConsent },
-          { type: "terms", accepted: data.termsConsent },
-          { type: "declaration", accepted: data.declarationConsent },
-        ];
-        await Promise.all(consentTypes.map((c) =>
-          apiRequest("POST", "/api/consents", {
-            userId: newUser.id, consentType: c.type,
-            isAccepted: c.accepted, language: "en", consentTextVersion: "1.0",
+        await Promise.all(
+          CONSENT_CONFIGS.map((cfg) => {
+            const doc = matchedDocs[cfg.field];
+            const version = doc?.current_version || "1.0";
+            return apiRequest("POST", "/api/consents", {
+              userId: newUser.id,
+              consentType: cfg.consentType,
+              isAccepted: data[cfg.field],
+              language: activeLang,
+              consentVersion: version,
+              consentTextVersion: version,
+            });
           })
-        ));
+        );
       }
 
       toast({ title: t("common.account_created"), description: t("common.check_email_verify") });
@@ -191,7 +260,7 @@ export default function Register() {
                   data-testid="badge-referred-by"
                 >
                   <span>🎉</span>
-                  <span>Referred by {referrerName} — wallet bonus on your first appointment</span>
+                  <span>{t("auth.referred_by", { name: referrerName })}</span>
                 </div>
               )}
             </CardHeader>
@@ -242,7 +311,7 @@ export default function Register() {
                         <FormItem>
                           <FormLabel>{t("common.first_name")}</FormLabel>
                           <FormControl>
-                            <Input placeholder="Jane" autoFocus {...field} data-testid="input-first-name" />
+                            <Input placeholder={t("auth.first_name_placeholder", "Jane")} autoFocus {...field} data-testid="input-first-name" />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
@@ -255,7 +324,7 @@ export default function Register() {
                         <FormItem>
                           <FormLabel>{t("common.last_name")}</FormLabel>
                           <FormControl>
-                            <Input placeholder="Smith" {...field} data-testid="input-last-name" />
+                            <Input placeholder={t("auth.last_name_placeholder", "Smith")} {...field} data-testid="input-last-name" />
                           </FormControl>
                           <FormMessage />
                         </FormItem>
@@ -325,7 +394,7 @@ export default function Register() {
                               />
                               <button
                                 type="button" tabIndex={-1}
-                                aria-label={showPassword ? "Hide password" : "Show password"}
+                                aria-label={showPassword ? t("auth.hide_password") : t("auth.show_password")}
                                 className="absolute end-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                                 onClick={() => setShowPassword(!showPassword)}
                                 data-testid="button-toggle-password"
@@ -372,7 +441,7 @@ export default function Register() {
                             />
                             <button
                               type="button" tabIndex={-1}
-                              aria-label={showConfirmPassword ? "Hide" : "Show"}
+                              aria-label={showConfirmPassword ? t("auth.hide_password") : t("auth.show_password")}
                               className="absolute end-2 top-1/2 -translate-y-1/2 inline-flex items-center justify-center h-8 w-8 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
                               onClick={() => setShowConfirmPassword(!showConfirmPassword)}
                               data-testid="button-toggle-confirm-password"
@@ -449,29 +518,137 @@ export default function Register() {
                           {t("auth.consent_required_error")}
                         </p>
                       )}
-                      {(["treatmentConsent","privacyConsent","telemedicineConsent","termsConsent","declarationConsent"] as const).map((name) => (
-                        <FormField
-                          key={name}
-                          control={form.control}
-                          name={name}
-                          render={({ field }) => (
-                            <FormItem className="flex flex-row items-start space-x-3 space-y-0">
-                              <FormControl>
-                                <Checkbox checked={field.value} onCheckedChange={field.onChange} data-testid={`checkbox-${name}`} />
-                              </FormControl>
-                              <FormLabel className="text-xs font-normal leading-snug cursor-pointer">
-                                {t(`auth.consent_${name.replace("Consent","")}`)}
-                              </FormLabel>
-                            </FormItem>
-                          )}
-                        />
-                      ))}
+                      {CONSENT_CONFIGS.map((cfg) => {
+                        const doc = matchedDocs[cfg.field];
+                        const docLabel = doc?.title || t(cfg.fallbackTitleKey);
+                        return (
+                          <FormField
+                            key={cfg.field}
+                            control={form.control}
+                            name={cfg.field}
+                            render={({ field }) => (
+                              <FormItem className="flex flex-row items-start gap-3 space-y-0">
+                                <FormControl>
+                                  <Checkbox
+                                    checked={field.value}
+                                    onCheckedChange={(checked) => {
+                                      field.onChange(checked);
+                                      if (checked) {
+                                        form.clearErrors("declarationConsent");
+                                      }
+                                    }}
+                                    className="mt-0.5 shrink-0"
+                                    data-testid={`checkbox-${cfg.field}`}
+                                  />
+                                </FormControl>
+                                <div className="space-y-1 min-w-0 flex-1">
+                                  <FormLabel className="text-xs font-normal leading-snug cursor-pointer block">
+                                    {t(`auth.consent_${cfg.consentType}`)}
+                                  </FormLabel>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setActiveConsentField(cfg.field);
+                                    }}
+                                    className="inline-flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-primary hover:text-primary/80 hover:underline underline-offset-2 transition-colors text-start"
+                                    data-testid={`link-consent-doc-${cfg.consentType}`}
+                                  >
+                                    <FileText className="h-3 w-3 shrink-0" />
+                                    <span>{docLabel}</span>
+                                    {doc?.current_version && (
+                                      <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                                        v{doc.current_version}
+                                      </span>
+                                    )}
+                                  </button>
+                                </div>
+                              </FormItem>
+                            )}
+                          />
+                        );
+                      })}
                     </div>
                   )}
 
                   <Button type="submit" className="w-full font-semibold" disabled={isLoading} data-testid="button-register">
                     {isLoading ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />{t("auth.creating_account", "Creating account…")}</> : t("common.create_account")}
                   </Button>
+
+                  <div className="relative my-2">
+                    <div className="absolute inset-0 flex items-center">
+                      <span className="w-full border-t border-border" />
+                    </div>
+                    <div className="relative flex justify-center text-xs uppercase">
+                      <span className="bg-card px-2.5 text-muted-foreground">
+                        {t("auth.or_continue_with", "or")}
+                      </span>
+                    </div>
+                  </div>
+
+                  <GoogleAuthButton
+                    mode="register"
+                    variant="light"
+                    role={selectedRole}
+                    countryCode={form.watch("countryCode")}
+                    referralCode={referralCode || undefined}
+                    consentsAccepted={
+                      selectedRole === "patient"
+                        ? Boolean(
+                            form.watch("treatmentConsent") &&
+                              form.watch("privacyConsent") &&
+                              form.watch("telemedicineConsent") &&
+                              form.watch("termsConsent") &&
+                              form.watch("declarationConsent"),
+                          )
+                        : true
+                    }
+                    redirectTo={selectedRole === "provider" ? "/provider-dashboard" : "/"}
+                    disabled={isLoading}
+                    onBeforeStart={() => {
+                      if (selectedRole !== "patient") return true;
+                      const values = form.getValues();
+                      const allAccepted =
+                        values.treatmentConsent &&
+                        values.privacyConsent &&
+                        values.telemedicineConsent &&
+                        values.termsConsent &&
+                        values.declarationConsent;
+                      if (!allAccepted) {
+                        form.setError("declarationConsent", {
+                          type: "manual",
+                          message: t("auth.consent_required_error"),
+                        });
+                        toast({
+                          title: t("auth.consents_authorizations"),
+                          description: t(
+                            "auth.google_accept_consents",
+                            "Please accept the required consents before continuing with Google.",
+                          ),
+                          variant: "destructive",
+                        });
+                        return false;
+                      }
+                      return true;
+                    }}
+                    onSuccess={({ isNewUser, redirectTo }) => {
+                      toast({
+                        title: isNewUser ? t("common.account_created") : t("common.welcome_back"),
+                        description: isNewUser
+                          ? t("auth.google_account_created", "Your account has been created and signed in with Google.")
+                          : t("auth.login_success"),
+                      });
+                      navigate(redirectTo || "/");
+                    }}
+                    onError={(message) =>
+                      showErrorModal({
+                        title: t("auth.login_failed"),
+                        description: message || t("auth.invalid_credentials"),
+                        context: "register.googleAuth",
+                      })
+                    }
+                  />
 
                   <p className="text-center text-xs text-muted-foreground">
                     {t("common.already_account", "Already have an account?")}{" "}
@@ -487,6 +664,28 @@ export default function Register() {
       </main>
 
       <Footer />
+
+      <LegalConsentModal
+        open={Boolean(activeConsentConfig)}
+        onOpenChange={(open) => {
+          if (!open) setActiveConsentField(null);
+        }}
+        doc={activeLegalDoc}
+        isLoading={isLegalDocsLoading && Boolean(activeConsentConfig)}
+        fallbackTitle={activeConsentConfig ? t(activeConsentConfig.fallbackTitleKey) : ""}
+        fallbackText={activeConsentConfig ? t(activeConsentConfig.fallbackTextKey) : undefined}
+        fallbackRoute={activeConsentConfig?.fallbackRoute}
+        isStandaloneDeclaration={activeConsentConfig?.isStandaloneDeclaration}
+        accepted={activeConsentConfig ? Boolean(form.watch(activeConsentConfig.field)) : false}
+        onAccept={
+          activeConsentConfig
+            ? () => {
+                form.setValue(activeConsentConfig.field, true, { shouldDirty: true });
+                form.clearErrors([activeConsentConfig.field, "declarationConsent"]);
+              }
+            : undefined
+        }
+      />
     </div>
   );
 }

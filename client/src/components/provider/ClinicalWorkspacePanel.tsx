@@ -31,6 +31,8 @@ import { SoapNotesPanel } from "./SoapNotesPanel";
 import { DiagnosesPanel } from "./DiagnosesPanel";
 import { TreatmentPlansPanel } from "./TreatmentPlansPanel";
 import { ClinicalAttachmentsPanel } from "./ClinicalAttachmentsPanel";
+import { localizePersonName } from "@shared/display-localization";
+import { localizeMedicalTerm } from "@/lib/medical-localization";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -346,7 +348,8 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
   appointmentId: string;
   appointmentStatus: string;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lng = (i18n.language || "en").split("-")[0];
   const { toast } = useToast();
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({
@@ -444,7 +447,7 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
                 <Input
                   value={form.medicationName}
                   onChange={(e) => setForm((f) => ({ ...f, medicationName: e.target.value }))}
-                  placeholder="e.g. Ibuprofen 400mg"
+                  placeholder={t("clinical.ph_medication", { defaultValue: "e.g. Ibuprofen 400mg" })}
                   data-testid="input-rx-medication"
                 />
               </div>
@@ -453,7 +456,7 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
                 <Input
                   value={form.dosage}
                   onChange={(e) => setForm((f) => ({ ...f, dosage: e.target.value }))}
-                  placeholder="e.g. 400mg"
+                  placeholder={t("clinical.ph_dosage", { defaultValue: "e.g. 400mg" })}
                   data-testid="input-rx-dosage"
                 />
               </div>
@@ -462,7 +465,7 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
                 <Input
                   value={form.frequency}
                   onChange={(e) => setForm((f) => ({ ...f, frequency: e.target.value }))}
-                  placeholder="e.g. 3× daily"
+                  placeholder={t("clinical.ph_frequency", { defaultValue: "e.g. 3× daily" })}
                   data-testid="input-rx-frequency"
                 />
               </div>
@@ -471,7 +474,7 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
                 <Input
                   value={form.duration}
                   onChange={(e) => setForm((f) => ({ ...f, duration: e.target.value }))}
-                  placeholder="e.g. 5 days"
+                  placeholder={t("clinical.ph_duration", { defaultValue: "e.g. 5 days" })}
                   data-testid="input-rx-duration"
                 />
               </div>
@@ -480,7 +483,7 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
                 <Textarea
                   value={form.instructions}
                   onChange={(e) => setForm((f) => ({ ...f, instructions: e.target.value }))}
-                  placeholder="e.g. Take with food"
+                  placeholder={t("clinical.ph_instructions", { defaultValue: "e.g. Take with food" })}
                   rows={2}
                   data-testid="textarea-rx-instructions"
                 />
@@ -561,7 +564,7 @@ export function PrescriptionsPanel({ patientId, appointmentId, appointmentStatus
                     size="sm"
                     variant="ghost"
                     className="h-7 w-7 p-0"
-                    onClick={() => window.open(`/api/provider/prescriptions/${rx.id}/pdf`, "_blank")}
+                    onClick={() => window.open(`/api/provider/prescriptions/${rx.id}/pdf?lang=${encodeURIComponent(lng)}`, "_blank")}
                     title={t("clinical.download_pdf", "Download PDF")}
                     data-testid={`button-rx-pdf-${rx.id}`}
                   >
@@ -1088,11 +1091,13 @@ interface ClinicalWorkspacePanelProps {
 }
 
 export function ClinicalWorkspacePanel({ open, onClose, appointment }: ClinicalWorkspacePanelProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const lng = (i18n.language || "en").split("-")[0];
   const [activeTab, setActiveTab] = useState("intake");
   const [isDirty, setIsDirty] = useState(false);
 
-  const patientName = `${appointment.patient?.firstName ?? ""} ${appointment.patient?.lastName ?? ""}`.trim() || t("clinical.patient", "Member");
+  const rawPatientName = `${appointment.patient?.firstName ?? ""} ${appointment.patient?.lastName ?? ""}`.trim();
+  const patientName = rawPatientName ? localizePersonName(rawPatientName, lng) : t("clinical.patient", "Member");
 
   // ── Intake schema for label resolution (Section B) ──────────────────────────
   const { data: intakeSchemaData } = useQuery<{ schema: IntakeField[] }>({
@@ -1135,7 +1140,7 @@ export function ClinicalWorkspacePanel({ open, onClose, appointment }: ClinicalW
           <div className="flex items-center gap-3 text-xs text-muted-foreground pt-1">
             <span className="flex items-center gap-1"><CalendarDays className="h-3 w-3" />{appointment.date}</span>
             <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{appointment.startTime}</span>
-            {appointment.service?.name && <span>{appointment.service.name}</span>}
+            {appointment.service?.name && <span>{localizeMedicalTerm(appointment.service.name, t)}</span>}
             {appointment.appointmentNumber && (
               <span className="font-mono bg-muted px-1.5 py-0.5 rounded text-[10px]">{appointment.appointmentNumber}</span>
             )}

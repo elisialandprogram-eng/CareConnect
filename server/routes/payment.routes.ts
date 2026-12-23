@@ -16,6 +16,8 @@ import { giftCardLimiter } from "../middleware/rateLimiter";
 import { sendAppointmentEmail } from "./shared/helpers";
 import { formatLocal } from "../services/currency";
 import { round2 } from "../lib/math";
+import { roundCurrencyAmount } from "@shared/currency";
+import { localizeInvoiceMedicalTerm, normalizeLang, t } from "../services/i18n";
 
 function generateGiftCardCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -348,28 +350,76 @@ export function registerPaymentRoutes(app: Express): void {
           return res.status(403).json({ message: "Access denied" });
         }
       }
+      const rawHeaderLang = String(req.headers["x-app-language"] || req.headers["accept-language"] || "").toLowerCase();
+      const headerLang = ["en", "hu", "fa"].find((l) => rawHeaderLang.startsWith(l)) ?? null;
+      const requestedLang = typeof req.query.lang === "string" && ["en", "hu", "fa"].includes(req.query.lang.toLowerCase().slice(0, 2))
+        ? req.query.lang
+        : null;
+      const patientProfile = await storage.getUser(invoice.patientId).catch(() => undefined);
+      const lang = normalizeLang(
+        requestedLang
+          || headerLang
+          || patientProfile?.languagePreference
+          || (appointment as any).patient?.languagePreference
+          || (appointment as any).patient?.language_preference
+      );
+      const { resolveLocalizedServiceDescription } = await import("../utils/invoice-helper");
+      const localizedServiceName = await resolveLocalizedServiceDescription(
+        (appointment as any).service,
+        lang,
+      );
       const dbItems = await storage.getInvoiceItems(invoice.id);
       const items = dbItems.length
-        ? dbItems.map((i: any) => ({
-            description: i.description,
-            quantity: i.quantity ?? 1,
-            unitPrice: i.unitPrice,
-            totalPrice: i.totalPrice,
-          }))
+        ? dbItems.map((i: any) => {
+            const rawDesc = String(i.description || "").trim();
+            const translatedDesc = rawDesc ? localizeInvoiceMedicalTerm(rawDesc, lang) : "";
+            const description =
+              translatedDesc && translatedDesc !== rawDesc
+                ? translatedDesc
+                : (dbItems.length === 1 && (appointment as any).service?.subServiceId && localizedServiceName)
+                  ? localizedServiceName
+                  : (translatedDesc || localizedServiceName);
+            return {
+              description,
+              quantity: i.quantity ?? 1,
+              unitPrice: i.unitPrice,
+              totalPrice: i.totalPrice,
+            };
+          })
         : [{
-            description: (appointment as any).service?.name || "Healthcare Service",
+            description: localizedServiceName || t("invoice.healthcare_service", lang),
             quantity: 1,
             unitPrice: appointment.totalAmount,
             totalPrice: appointment.totalAmount,
           }];
+      const membershipLabel = (appointment as any).packageIdUsed
+        ? t("invoice.member_discount", lang)
+        : null;
+      const _ccFallback = String(
+        (invoice as any).countryCode
+          || (appointment as any).countryCode
+          || (appointment as any).provider?.countryCode
+          || "",
+      ).toUpperCase();
+      const invoiceCurrency = (invoice as any).currency
+        || (appointment as any).bookingCurrency
+        || (appointment as any).booking_currency
+        || (appointment as any).displayCurrency
+        || (appointment as any).display_currency
+        || (appointment as any).provider?.currency
+        || (_ccFallback === "IR" ? "IRR" : _ccFallback === "HU" ? "HUF" : "USD");
+      const _snapshotRate = (appointment as any).exchangeRateUsed || (appointment as any).exchange_rate_used;
+      const _exchangeRate = _snapshotRate ? Number(_snapshotRate) : 1;
+      const _rawWalletUSD = Number((appointment as any).walletAmountUsed ?? 0);
+      const _walletDisplay = _rawWalletUSD > 0
+        ? String(roundCurrencyAmount(_rawWalletUSD * _exchangeRate, invoiceCurrency))
+        : String(roundCurrencyAmount(0, invoiceCurrency));
       const enrichedInvoice = {
         ...invoice,
         // Ensure currency is always set — DB rows created before the currency
         // column was added have NULL here, causing invoice-gen to fall back to USD.
-        currency: (invoice as any).currency
-          || (appointment as any).displayCurrency
-          || (appointment as any).display_currency
-          || "USD",
+        currency: invoiceCurrency,
+        languagePreference: lang,
         platformFee: (appointment as any).platformFeeAmount ?? "0.00",
         serviceTaxRate: (appointment as any).serviceTaxRate ?? "0.00",
         serviceTaxAmount: (appointment as any).serviceTaxAmount ?? "0.00",
@@ -378,17 +428,21 @@ export function registerPaymentRoutes(app: Express): void {
         promoDiscount: (appointment as any).promoDiscount ?? "0.00",
         promoCode: (appointment as any).promoCode ?? null,
         packageDiscountAmount: (appointment as any).packageDiscountAmount ?? "0.00",
-        membershipLabel: (appointment as any).packageIdUsed ? "Member discount" : null,
+        membershipLabel,
+        walletAmountUsed: _walletDisplay,
         appointmentNumber: (appointment as any).appointmentNumber ?? null,
         appointmentDate: appointment.date ?? null,
         visitType: appointment.visitType ?? null,
       };
+      const { loadInvoiceTemplate } = await import("../utils/invoice-template");
+      const template = await loadInvoiceTemplate();
       const { generateInvoicePDF } = await import("../utils/invoice-gen");
       const pdfBuffer = await generateInvoicePDF(
         enrichedInvoice,
         (appointment as any).patient,
         (appointment as any).provider,
-        items
+        items,
+        { template, lang }
       );
       res.setHeader("Content-Type", "application/pdf");
       res.setHeader("Content-Disposition", `attachment; filename=invoice-${invoice.invoiceNumber}.pdf`);
@@ -434,7 +488,10 @@ export function registerPaymentRoutes(app: Express): void {
     try {
       const invoice = await storage.getInvoiceByAppointment(req.params.appointmentId);
       if (!invoice) return res.status(404).json({ message: "Invoice not found" });
-      return res.redirect(`/api/invoices/${invoice.id}/download`);
+      const qLang = typeof req.query.lang === "string" && ["en", "hu", "fa"].includes(req.query.lang.toLowerCase().slice(0, 2))
+        ? `?lang=${encodeURIComponent(req.query.lang.toLowerCase().slice(0, 2))}`
+        : "";
+      return res.redirect(`/api/invoices/${invoice.id}/download${qLang}`);
     } catch (err) {
       console.error("Invoice by-appointment download error:", err);
       res.status(500).json({ message: "Failed to download invoice" });

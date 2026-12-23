@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth";
 import { useTranslation } from "react-i18next";
 import i18n from "@/lib/i18n";
+import { localizeMedicalTerm } from "@/lib/medical-localization";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient, invalidateProviderProfile } from "@/lib/queryClient";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -930,8 +931,17 @@ export function ProviderProfileTab({
 
   // Display currency — users.preferredCurrency is the single authority
   const updateCurrencyMutation = useMutation({
-    mutationFn: async (preferredCurrency: string) => apiRequest("PATCH", "/api/auth/profile", { preferredCurrency }),
-    onSuccess: async () => {
+    mutationFn: async (preferredCurrency: string) => {
+      await apiRequest("PATCH", "/api/auth/profile", { preferredCurrency });
+      return preferredCurrency;
+    },
+    onSuccess: async (preferredCurrency: string) => {
+      try {
+        window.localStorage.setItem("preferredCurrency", preferredCurrency);
+        window.dispatchEvent(new Event("goldenlife:currency-change"));
+      } catch {
+        // ignore storage errors
+      }
       await refreshUser();
       toast({ title: t("provider_dashboard.currency_updated", "Display currency updated") });
     },
@@ -1066,7 +1076,7 @@ export function ProviderProfileTab({
             <Label htmlFor="city">{t("provider_dashboard.city", "City")}</Label>
             <Input id="city" value={personalData.city}
               onChange={(e) => setPersonalDraft((d) => ({ ...(d ?? personalData), city: e.target.value }))}
-              placeholder="Budapest" data-testid="input-city" />
+              placeholder={t("provider_dashboard.city_placeholder", "Budapest")} data-testid="input-city" />
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="timezone">{t("provider_dashboard.timezone", "Timezone")}</Label>
@@ -1225,8 +1235,8 @@ export function ProviderProfileTab({
                         </SelectTrigger>
                         <SelectContent>
                            <SelectItem value="__none__">— {t("provider_dashboard.select_category", "Select category")} —</SelectItem>
-                          {PROVIDER_TAXONOMY.map((t) => (
-                            <SelectItem key={t.category} value={t.category}>{t.category}</SelectItem>
+                          {PROVIDER_TAXONOMY.map((entry) => (
+                            <SelectItem key={entry.category} value={entry.category}>{localizeMedicalTerm(entry.category, t)}</SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
@@ -1245,7 +1255,7 @@ export function ProviderProfileTab({
                           <SelectContent>
                              <SelectItem value="__none__">— {t("provider_dashboard.none", "None")} —</SelectItem>
                             {editTaxonomy.subcategories.map((sc: any) => (
-                              <SelectItem key={sc.name} value={sc.name}>{sc.name}</SelectItem>
+                              <SelectItem key={sc.name} value={sc.name}>{localizeMedicalTerm(sc.name, t)}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -1265,7 +1275,7 @@ export function ProviderProfileTab({
                           <SelectContent>
                              <SelectItem value="__none__">— {t("provider_dashboard.none", "None")} —</SelectItem>
                             {(editSubcat as any).specializations.map((sp: string) => (
-                              <SelectItem key={sp} value={sp}>{sp}</SelectItem>
+                              <SelectItem key={sp} value={sp}>{localizeMedicalTerm(sp, t)}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -1285,8 +1295,8 @@ export function ProviderProfileTab({
                           </SelectTrigger>
                           <SelectContent>
                              <SelectItem value="__none__">— {t("provider_dashboard.none", "None")} —</SelectItem>
-                            {(editTaxonomy.displayTitles ?? []).map((t: string) => (
-                              <SelectItem key={t} value={t}>{t}</SelectItem>
+                            {(editTaxonomy.displayTitles ?? []).map((titleOpt: string) => (
+                              <SelectItem key={titleOpt} value={titleOpt}>{localizeMedicalTerm(titleOpt, t)}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -1335,19 +1345,19 @@ export function ProviderProfileTab({
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide mb-0.5">{t("provider_dashboard.category_label", "Category")}</p>
-                       <p className="text-sm font-medium">{provider?.providerCategory || <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
+                       <p className="text-sm font-medium">{provider?.providerCategory ? localizeMedicalTerm(provider.providerCategory, t, i18n.language) : <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
                     </div>
                     <div>
                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide mb-0.5">{t("provider_dashboard.subcategory", "Sub-Category")}</p>
-                       <p className="text-sm font-medium">{provider?.providerSubcategory || <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
+                       <p className="text-sm font-medium">{provider?.providerSubcategory ? localizeMedicalTerm(provider.providerSubcategory, t, i18n.language) : <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
                     </div>
                     <div>
                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide mb-0.5">{t("provider_dashboard.specialization", "Specialization")}</p>
-                       <p className="text-sm font-medium">{provider?.specialization || <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
+                       <p className="text-sm font-medium">{provider?.specialization ? localizeMedicalTerm(provider.specialization, t, i18n.language) : <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
                     </div>
                     <div>
                        <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide mb-0.5">{t("provider_dashboard.display_title", "Display Title")}</p>
-                       <p className="text-sm font-medium">{provider?.displayTitle || <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
+                       <p className="text-sm font-medium">{provider?.displayTitle ? localizeMedicalTerm(provider.displayTitle, t, i18n.language) : <span className="italic text-muted-foreground/60">{t("provider_dashboard.not_set", "Not set")}</span>}</p>
                     </div>
                   </div>
                 )}
@@ -1382,8 +1392,8 @@ export function ProviderProfileTab({
                   </SelectTrigger>
                   <SelectContent>
                    <SelectItem value="__none__">— {t("provider_dashboard.select_category", "Select category")} —</SelectItem>
-                    {PROVIDER_TAXONOMY.map((t) => (
-                      <SelectItem key={t.category} value={t.category}>{t.category}</SelectItem>
+                    {PROVIDER_TAXONOMY.map((entry) => (
+                      <SelectItem key={entry.category} value={entry.category}>{localizeMedicalTerm(entry.category, t)}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -1405,7 +1415,7 @@ export function ProviderProfileTab({
                     <SelectContent>
                        <SelectItem value="__none__">— {t("provider_dashboard.select_subcategory", "Select sub-category")} —</SelectItem>
                       {selTaxonomy.subcategories.map((sc: any) => (
-                        <SelectItem key={sc.name} value={sc.name}>{sc.name}</SelectItem>
+                        <SelectItem key={sc.name} value={sc.name}>{localizeMedicalTerm(sc.name, t)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -1428,7 +1438,7 @@ export function ProviderProfileTab({
                     <SelectContent>
                        <SelectItem value="__none__">— {t("provider_dashboard.select_specialization", "Select specialization")} —</SelectItem>
                       {(selSubcat as any).specializations.map((sp: string) => (
-                        <SelectItem key={sp} value={sp}>{sp}</SelectItem>
+                        <SelectItem key={sp} value={sp}>{localizeMedicalTerm(sp, t)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -1451,8 +1461,8 @@ export function ProviderProfileTab({
                     </SelectTrigger>
                     <SelectContent>
                      <SelectItem value="__none__">— {t("provider_dashboard.none", "None")} —</SelectItem>
-                      {(selTaxonomy?.displayTitles ?? []).map((t: string) => (
-                        <SelectItem key={t} value={t}>{t}</SelectItem>
+                      {(selTaxonomy?.displayTitles ?? []).map((titleOpt: string) => (
+                        <SelectItem key={titleOpt} value={titleOpt}>{localizeMedicalTerm(titleOpt, t)}</SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -1561,7 +1571,7 @@ export function ProviderProfileTab({
         <div className="rounded-xl border border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/20 p-4 space-y-3">
           <div className="flex items-center gap-2">
             <Banknote className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-             <p className="text-sm font-semibold">{t("provider_dashboard.practice_currency", "Practice Currency")} <span className="text-red-500 ml-0.5">*</span></p>
+             <p className="text-sm font-semibold">{t("provider_dashboard.practice_currency", "Practice Currency")}</p>
              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-600 border border-red-200 dark:bg-red-950/40 dark:text-red-400 dark:border-red-800">{t("provider_dashboard.required_for_approval", "Required for approval")}</span>
           </div>
           <p className="text-xs text-muted-foreground">

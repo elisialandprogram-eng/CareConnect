@@ -37,6 +37,7 @@ import { useAuth } from "@/lib/auth";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useCurrency, formatInCurrency } from "@/lib/currency";
 import { reportStatusLabel } from "@/lib/report-localization";
+import { localizePersonName } from "@shared/display-localization";
 import {
   Calendar,
   Clock,
@@ -103,7 +104,7 @@ const PrescriptionList = ({ patientId }: { patientId?: string }) => {
       {prescriptions.map((p) => (
         <div key={p.id} className="border-b pb-2 last:border-0">
           <p className="font-medium">{p.medicationName} - {p.dosage}</p>
-          <p className="text-sm text-muted-foreground">{p.frequency} for {p.duration}</p>
+          <p className="text-sm text-muted-foreground">{t("dashboard.rx_freq_duration", "{{freq}} for {{duration}}", { freq: p.frequency, duration: p.duration })}</p>
           {p.instructions && <p className="text-xs mt-1 italic">{p.instructions}</p>}
           {p.attachments && p.attachments.length > 0 && (
             <div className="flex gap-2 mt-2">
@@ -165,13 +166,14 @@ const HistoryList = ({ patientId }: { patientId?: string }) => {
 };
 
 export default function PatientDashboard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const localize = (value: unknown) => localizeMedicalTerm(value, t);
   usePageTitle(t("dashboard.meta_title", "My Dashboard"));
   const [, navigate] = useLocation();
   const { user } = useAuth();
   const { toast } = useToast();
-  const { format: fmtMoney } = useCurrency();
+  const { format: fmtMoney, formatConverted } = useCurrency();
 
   const [activeTab, setActiveTab] = useState<string>("upcoming");
   const { collapsed: sidebarCollapsed, toggle: toggleSidebar } = useDashboardSidebar("member");
@@ -335,9 +337,9 @@ export default function PatientDashboard() {
         description: t("dashboard.invoice_ready_desc", "Your invoice has been generated."),
       });
       if (data?.invoice?.id) {
-        window.open(`/api/invoices/${data.invoice.id}/download`, "_blank", "noopener");
+        window.open(`/api/invoices/${data.invoice.id}/download?lang=${encodeURIComponent(activeLng)}`, "_blank", "noopener");
       } else {
-        window.open(`/api/invoices/by-appointment/${appointmentId}/download`, "_blank", "noopener");
+        window.open(`/api/invoices/by-appointment/${appointmentId}/download?lang=${encodeURIComponent(activeLng)}`, "_blank", "noopener");
       }
     },
     onError: (e: any) => {
@@ -484,7 +486,7 @@ export default function PatientDashboard() {
               <div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="font-semibold">
-                    {appointment.provider?.user?.firstName} {appointment.provider?.user?.lastName}
+                    {localizePersonName(`${appointment.provider?.user?.firstName ?? ""} ${appointment.provider?.user?.lastName ?? ""}`.trim(), activeLng)}
                   </h4>
                   {(appointment as any).appointmentNumber && (
                     <span
@@ -660,7 +662,7 @@ export default function PatientDashboard() {
                     data-testid={`button-download-invoice-appt-${appointment.id}`}
                   >
                     <a
-                      href={`/api/invoices/by-appointment/${appointment.id}/download`}
+                      href={`/api/invoices/by-appointment/${appointment.id}/download?lang=${encodeURIComponent(activeLng)}`}
                       target="_blank"
                       rel="noreferrer"
                     >
@@ -964,7 +966,7 @@ export default function PatientDashboard() {
                         </Badge>
                       </div>
                       <h3 className="text-xl font-semibold">
-                        {nextAppointment.provider?.user?.firstName} {nextAppointment.provider?.user?.lastName}
+                        {localizePersonName(`${nextAppointment.provider?.user?.firstName ?? ""} ${nextAppointment.provider?.user?.lastName ?? ""}`.trim(), activeLng)}
                       </h3>
                       <p className="text-muted-foreground">
                         {localize(nextAppointment.provider?.specialization)}
@@ -1017,7 +1019,7 @@ export default function PatientDashboard() {
                     <Button asChild data-testid="button-view-next-appointment">
                       <Link href={`/appointments/${nextAppointment.id}`}>
                         {t("dashboard.view_details")}
-                        <ChevronRight className="h-4 w-4 ml-2" />
+                        <ChevronRight className="h-4 w-4 ms-2 rtl:rotate-180" />
                       </Link>
                     </Button>
                   </div>
@@ -1195,7 +1197,7 @@ export default function PatientDashboard() {
                   <p className="font-semibold text-sm text-sky-800 dark:text-sky-300">{t("dashboard.health_records", "Health Records")}</p>
                   <p className="text-xs text-muted-foreground">{t("dashboard.full_care_history", "Your full care history in one place")}</p>
                 </div>
-                <ChevronRight className="h-4 w-4 text-sky-400 shrink-0" />
+                <ChevronRight className="h-4 w-4 text-sky-400 shrink-0 rtl:rotate-180" />
               </div>
             </Link>
             <Link href="/referrals">
@@ -1207,7 +1209,7 @@ export default function PatientDashboard() {
                   <p className="font-semibold text-sm text-amber-800 dark:text-amber-300">{t("dashboard.refer_earn", "Refer & Earn")}</p>
                   <p className="text-xs text-muted-foreground">{t("dashboard.invite_earn_credit", "Invite friends and earn wallet credit")}</p>
                 </div>
-                <ChevronRight className="h-4 w-4 text-amber-400 shrink-0" />
+                <ChevronRight className="h-4 w-4 text-amber-400 shrink-0 rtl:rotate-180" />
               </div>
             </Link>
           </div>
@@ -1541,7 +1543,7 @@ export default function PatientDashboard() {
                           </div>
                           <div className="flex items-center gap-3 shrink-0">
                             <div className="text-right">
-                              <p className="font-semibold">{formatInCurrency(Number(inv.totalAmount || 0), inv.countryCode === "IR" ? "IRR" : inv.countryCode === "HU" ? "HUF" : "USD")}</p>
+                              <p className="font-semibold">{formatConverted(Number(inv.totalAmount || 0), inv.countryCode === "IR" ? "IRR" : inv.countryCode === "HU" ? "HUF" : "USD")}</p>
                               <Badge
                                 variant={inv.status === "paid" ? "default" : inv.status === "due" ? "outline" : "secondary"}
                                 data-testid={`status-invoice-${inv.id}`}
@@ -1556,7 +1558,7 @@ export default function PatientDashboard() {
                               data-testid={`button-download-invoice-${inv.id}`}
                             >
                               <a
-                                href={`/api/invoices/${inv.id}/download`}
+                                href={`/api/invoices/${inv.id}/download?lang=${encodeURIComponent(activeLng)}`}
                                 target="_blank"
                                 rel="noreferrer"
                               >
@@ -1685,7 +1687,7 @@ export default function PatientDashboard() {
                           name={`${lastCompletedAppt.provider?.user?.firstName ?? ""} ${lastCompletedAppt.provider?.user?.lastName ?? ""}`.trim()}
                         />
                         <div>
-                          <p className="font-medium">{lastCompletedAppt.provider?.user?.firstName} {lastCompletedAppt.provider?.user?.lastName}</p>
+                          <p className="font-medium">{localizePersonName(`${lastCompletedAppt.provider?.user?.firstName ?? ""} ${lastCompletedAppt.provider?.user?.lastName ?? ""}`.trim(), activeLng)}</p>
                           <p className="text-sm text-muted-foreground">{localize(lastCompletedAppt.provider?.specialization)}</p>
                           <p className="text-xs text-muted-foreground mt-0.5">
                             {t("dashboard.last_seen", "Last seen: {{date}}", { date: formatDate(lastCompletedAppt.date) })}
@@ -1724,7 +1726,7 @@ export default function PatientDashboard() {
                           <CardContent className="p-4 flex items-center gap-3">
                             <AvatarMD src={appt.provider?.user?.avatarUrl} name={`${appt.provider?.user?.firstName ?? ""} ${appt.provider?.user?.lastName ?? ""}`.trim()} />
                             <div className="flex-1 min-w-0">
-                              <p className="font-medium truncate text-sm">{appt.provider?.user?.firstName} {appt.provider?.user?.lastName}</p>
+                              <p className="font-medium truncate text-sm">{localizePersonName(`${appt.provider?.user?.firstName ?? ""} ${appt.provider?.user?.lastName ?? ""}`.trim(), activeLng)}</p>
                               <p className="text-xs text-muted-foreground truncate">{localize(appt.provider?.specialization)}</p>
                             </div>
                             <Button size="sm" variant="ghost" asChild data-testid={`btn-book-recent-${appt.providerId}`}>
@@ -1922,7 +1924,7 @@ export default function PatientDashboard() {
                           <div className="flex items-center gap-3 min-w-0">
                             <AvatarMD src={appt.provider?.user?.avatarUrl} name={`${appt.provider?.user?.firstName ?? ""} ${appt.provider?.user?.lastName ?? ""}`.trim()} />
                             <div className="min-w-0">
-                              <p className="font-medium text-sm truncate">{appt.provider?.user?.firstName} {appt.provider?.user?.lastName}</p>
+                              <p className="font-medium text-sm truncate">{localizePersonName(`${appt.provider?.user?.firstName ?? ""} ${appt.provider?.user?.lastName ?? ""}`.trim(), activeLng)}</p>
                               <p className="text-xs text-muted-foreground">{formatDate(appt.date)}</p>
                             </div>
                           </div>
@@ -1932,7 +1934,7 @@ export default function PatientDashboard() {
                         </div>
                       ))}
                       {pendingReviews.length > 4 && (
-                        <p className="text-xs text-muted-foreground text-center">+{pendingReviews.length - 4} more</p>
+                        <p className="text-xs text-muted-foreground text-center">{t("dashboard.more_count", "+{{count}} more", { count: pendingReviews.length - 4 })}</p>
                       )}
                     </div>
                   )}
@@ -2021,7 +2023,7 @@ export default function PatientDashboard() {
                       {waitlistData.slice(0, 3).map((entry: any) => (
                         <div key={entry.id} className="flex items-center justify-between rounded-lg border p-3" data-testid={`waitlist-entry-${entry.id}`}>
                           <div>
-                            <p className="font-medium text-sm">{entry.providerName ?? entry.provider?.user?.firstName ?? "Provider"}</p>
+                            <p className="font-medium text-sm">{localizePersonName(entry.providerName ?? entry.provider?.user?.firstName ?? t("patient_home.provider", "Provider"), activeLng)}</p>
                             {entry.preferredDate && <p className="text-xs text-muted-foreground">{formatDateTz(entry.preferredDate)}</p>}
                           </div>
                           {entry.position && (

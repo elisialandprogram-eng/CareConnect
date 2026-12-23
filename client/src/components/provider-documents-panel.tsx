@@ -42,7 +42,7 @@ function statusBadge(raw: string, t: any) {
   if (s === "expired")           return <Badge className="bg-muted text-muted-foreground border-border gap-1 text-xs"><Clock className="h-3 w-3" />{t("provider_dashboard.expired", "Expired")}</Badge>;
   if (s === "expiring_soon")     return <Badge className="bg-amber-100 text-amber-700 border-amber-200 gap-1 text-xs"><AlertTriangle className="h-3 w-3" />{t("provider_dashboard.expiring_soon", "Expiring soon")}</Badge>;
   if (s === "under_review")      return <Badge className="bg-blue-100 text-blue-700 border-blue-200 gap-1 text-xs"><Clock className="h-3 w-3" />{t("provider_dashboard.status_under_review", "Under review")}</Badge>;
-  if (s === "missing")           return <Badge className="bg-red-100 text-red-700 border-red-200 gap-1 text-xs"><AlertTriangle className="h-3 w-3" />{t("provider_dashboard.required", "Required")}</Badge>;
+  if (s === "missing")           return <Badge className="bg-red-100 text-red-700 border-red-200 gap-1 text-xs"><AlertTriangle className="h-3 w-3" />{t("provider_dashboard.status_not_uploaded", "Not uploaded")}</Badge>;
   return <Badge className="bg-yellow-100 text-yellow-700 border-yellow-200 gap-1 text-xs"><Clock className="h-3 w-3" />{t("provider_dashboard.pending", "Pending")}</Badge>;
 }
 
@@ -282,7 +282,7 @@ function ProfilePhotoSection() {
             {avatarUrl ? (
               <img
                 src={avatarUrl}
-                alt="Profile photo"
+                alt={t("provider_docs.profile_photo_alt", { defaultValue: "Profile photo" })}
                 className="w-20 h-20 rounded-xl object-cover border"
                 data-testid="img-profile-photo"
               />
@@ -406,7 +406,7 @@ function UnifiedDocumentsSection() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <FileText className="h-5 w-5 text-primary" />Documents
+            <FileText className="h-5 w-5 text-primary" />{t("provider_dashboard.documents", "Documents")}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
@@ -658,7 +658,7 @@ function UnifiedDocumentsSection() {
               <ul className="space-y-0.5">
                 {expiringDocs.map(({ slot, days }) => (
                   <li key={slot.type} className="text-xs text-amber-700 dark:text-amber-400">
-                    • <span className="font-medium">{slot.label}</span>
+                    • <span className="font-medium">{t(`provider_dashboard.doc_${slot.type}`, slot.label)}</span>
                      <span className="ml-1 text-amber-600">— {days} {t("provider_dashboard.days_left", "day{{suffix}} left", { suffix: days === 1 ? "" : "s" })}</span>
                   </li>
                 ))}

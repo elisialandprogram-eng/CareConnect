@@ -519,31 +519,44 @@ export function registerAppointmentRoutes(app: Express): void {
       // If the booking request carries consentTerms/consentData=true (checked in the
       // booking canvas), persist those records now so the check below passes.
       if (user.role === "patient") {
-        if (consentTerms === true || consentTerms === "true") {
+        let consents = await storage.getPatientConsents(userId);
+        let accepted = consents.filter(c => c.isAccepted).map(c => c.consentType);
+
+        if ((consentTerms === true || consentTerms === "true") && !accepted.includes("terms")) {
+          const termVerRes = await pool.query(
+            `SELECT v.version FROM legal_documents d
+             LEFT JOIN legal_document_versions v ON v.id = d.current_version_id
+              WHERE d.doc_type = 'platform_terms' AND d.status = 'published'
+              LIMIT 1`
+          ).catch(() => ({ rows: [] as any[] }));
           await storage.createPatientConsent({
             userId,
             consentType: "terms",
             isAccepted: true,
-            language: "en",
-            consentTextVersion: "1.0",
+            consentVersion: termVerRes.rows[0]?.version || "1.0",
             ipAddress: req.ip ?? null,
             userAgent: req.headers["user-agent"] ?? null,
           } as any).catch(() => {});
+          accepted.push("terms");
         }
-        if (consentData === true || consentData === "true") {
+        if ((consentData === true || consentData === "true") && !accepted.includes("privacy")) {
+          const privVerRes = await pool.query(
+            `SELECT v.version FROM legal_documents d
+             LEFT JOIN legal_document_versions v ON v.id = d.current_version_id
+              WHERE d.doc_type = 'privacy_policy' AND d.status = 'published'
+              LIMIT 1`
+          ).catch(() => ({ rows: [] as any[] }));
           await storage.createPatientConsent({
             userId,
             consentType: "privacy",
             isAccepted: true,
-            language: "en",
-            consentTextVersion: "1.0",
+            consentVersion: privVerRes.rows[0]?.version || "1.0",
             ipAddress: req.ip ?? null,
             userAgent: req.headers["user-agent"] ?? null,
           } as any).catch(() => {});
+          accepted.push("privacy");
         }
 
-        const consents = await storage.getPatientConsents(userId);
-        const accepted = consents.filter(c => c.isAccepted).map(c => c.consentType);
         const missingTerms = !accepted.includes("terms");
         const missingPrivacy = !accepted.includes("privacy");
         if (missingTerms || missingPrivacy) {
@@ -1954,24 +1967,24 @@ export function registerAppointmentRoutes(app: Express): void {
           variables: { providerName, date, time: startTime },
           details: [
             ...(appointment.appointmentNumber
-              ? [{ label: "", labelKey: "label.reference", value: appointment.appointmentNumber }]
+              ? [{ label: "Reference #", labelKey: "label.reference", value: appointment.appointmentNumber }]
               : []),
-            { label: "", labelKey: "label.date", value: date },
-            { label: "", labelKey: "label.time", value: `${startTime} - ${endTime}` },
-            ...(service ? [{ label: "", labelKey: "label.service", value: service.name }] : []),
-            { label: "Visit Type", value: visitType },
+            { label: "Date", labelKey: "label.date", value: date },
+            { label: "Time", labelKey: "label.time", value: `${startTime} - ${endTime}` },
+            ...(service ? [{ label: "Service", labelKey: "label.service", value: service.name }] : []),
+            { label: "Visit Type", labelKey: "label.visit_type", value: visitType },
             ...(visitType === "home" && patientAddressLine
-              ? [{ label: "", labelKey: "label.visit_address", value: patientAddressLine }]
+              ? [{ label: "Visit Address", labelKey: "label.visit_address", value: patientAddressLine }]
               : []),
             ...(visitType === "clinic" && providerAddressLine
-              ? [{ label: "", labelKey: "label.clinic_address", value: providerAddressLine }]
+              ? [{ label: "Clinic Address", labelKey: "label.clinic_address", value: providerAddressLine }]
               : []),
             ...emailPricingLines.map((line: any) => ({
               label: line.label,
               value: `${Number(line.amount ?? 0) < 0 ? "-" : ""}${fmtEmailAmt(Math.abs(Number(line.amount ?? 0)))}`,
             })),
             {
-              label: "",
+              label: "Total amount",
               labelKey: "label.total_amount",
               value: fmtEmailAmt(Number(appointment.totalAmount ?? fee)),
             },
@@ -3119,7 +3132,7 @@ export function registerAppointmentRoutes(app: Express): void {
         (updated as any).refundStatus = "processed";
         (updated as any).refundAmount = String(refundedAmount);
       }
-      res.json({ appointment: updated, event, refund: { amount: refundedAmount, quote } });
+      res.json({ appointment: updated, event: txRes.event, refund: { amount: refundedAmount, quote } });
     } catch (error) {
       console.error("[POST /api/appointments/:id/action] error:", error);
       res.status(500).json({ message: "Failed to process appointment action" });

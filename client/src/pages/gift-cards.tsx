@@ -41,7 +41,10 @@ export default function GiftCardsPage() {
   const purchaseMut = useMutation({
     mutationFn: (payload: any) => apiRequest("POST", "/api/gift-cards/purchase", payload).then(r => r.json()),
     onSuccess: (data) => {
-      toast({ title: t("patient_ui.gift_cards.purchase_success", "Gift card purchased!"), description: `Code: ${data.code}` });
+      toast({
+        title: t("patient_ui.gift_cards.purchase_success", "Gift card purchased!"),
+        description: t("patient_ui.gift_cards.code_label", "Code: {{code}}", { code: data.code }),
+      });
       queryClient.invalidateQueries({ queryKey: QK.giftCards() });
       setAmount("50");
       setRecipientEmail("");
@@ -122,7 +125,7 @@ export default function GiftCardsPage() {
                 />
               </div>
               {currencyCode !== "USD" && Number(amount) > 0 && (
-                <p className="text-xs text-muted-foreground">≈ {fmtMoney(Number(amount))} in your currency</p>
+                <p className="text-xs text-muted-foreground">{t("patient_ui.gift_cards.approx_in_currency", "≈ {{amount}} in your currency", { amount: fmtMoney(Number(amount)) })}</p>
               )}
             </div>
             <div className="space-y-2">

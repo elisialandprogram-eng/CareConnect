@@ -25,9 +25,11 @@ import { useAuth } from "@/lib/auth";
 import { Loader2, Stethoscope, Eye, EyeOff, ShieldCheck, ArrowLeft, Mail } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { AccountStatusModal, type AccountStatusKind } from "@/components/account-status-modal";
+import { GoogleAuthButton } from "@/components/google-auth-button";
+import { localizeErrorMessage } from "@shared/error-localization";
 
 export default function Login() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [, navigate] = useLocation();
   const searchParams = useSearch();
   const params = new URLSearchParams(searchParams);
@@ -114,9 +116,12 @@ export default function Login() {
       } else if (error.message?.includes("verify your email") || error.details?.isEmailVerified === false) {
         setUnverifiedModal({ open: true, email: data.email, userId: error.details?.userId });
       } else {
+        const activeLang = (i18n.language || "en").split("-")[0];
         showErrorModal({
           title: t("auth.login_failed"),
-          description: error.message || t("auth.invalid_credentials"),
+          description: error.message
+            ? localizeErrorMessage(error.message, activeLang)
+            : t("auth.invalid_credentials"),
           context: "login.invalidCredentials",
         });
       }
@@ -135,16 +140,26 @@ export default function Login() {
         ? { mfa_token: mfaState.mfaToken, recovery_code: mfaState.code.trim() }
         : { mfa_token: mfaState.mfaToken, code: mfaState.code.trim() };
 
+      const activeLang = (i18n.language || "en").split("-")[0];
       const res = await fetch(endpoint, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-App-Language": activeLang,
+          "Accept-Language": activeLang,
+        },
         body: JSON.stringify(body),
         credentials: "include",
       });
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
-        setMfaState((s) => ({ ...s, submitting: false, error: data.error || t("admin.admin_login_invalid_code") }));
+        const rawErr = data?.error || data?.message;
+        setMfaState((s) => ({
+          ...s,
+          submitting: false,
+          error: rawErr ? localizeErrorMessage(rawErr, activeLang) : t("admin.admin_login_invalid_code"),
+        }));
         return;
       }
 
@@ -235,7 +250,7 @@ export default function Login() {
                         onClick={() => setMfaState((s) => ({ ...s, required: false, code: "", error: null }))}
                         className="inline-flex items-center gap-1.5 text-sm text-zinc-500 hover:text-zinc-300 transition-colors"
                       >
-                        <ArrowLeft className="h-3.5 w-3.5" />
+                        <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" />
                         {t("admin.admin_login_back")}
                       </button>
                       <button
@@ -361,6 +376,45 @@ export default function Login() {
                       </Button>
                     </form>
                   </Form>
+
+                  <div className="relative my-5">
+                    <div className="absolute inset-0 flex items-center">
+                      <span className="w-full border-t border-zinc-800" />
+                    </div>
+                    <div className="relative flex justify-center text-xs uppercase">
+                      <span className="bg-zinc-900/90 px-2.5 text-zinc-500">
+                        {t("auth.or_continue_with", "or")}
+                      </span>
+                    </div>
+                  </div>
+
+                  <GoogleAuthButton
+                    mode="login"
+                    variant="dark"
+                    redirectTo={redirectUrl}
+                    disabled={isLoading}
+                    onMfaRequired={(mfaToken) =>
+                      setMfaState((s) => ({ ...s, required: true, mfaToken, error: null }))
+                    }
+                    onBlockedStatus={({ code, reason }) =>
+                      setStatusModal({
+                        open: true,
+                        kind: code as AccountStatusKind,
+                        reason: reason ?? null,
+                      })
+                    }
+                    onSuccess={({ redirectTo }) => {
+                      toast({ title: t("common.welcome_back"), description: t("auth.login_success") });
+                      navigate(redirectTo || redirectUrl);
+                    }}
+                    onError={(message) =>
+                      showErrorModal({
+                        title: t("auth.login_failed"),
+                        description: message || t("auth.invalid_credentials"),
+                        context: "login.googleAuth",
+                      })
+                    }
+                  />
 
                   <p className="mt-6 text-center text-sm text-zinc-400">
                     {t("common.no_account")}{" "}

@@ -15,9 +15,14 @@
  * POST  /api/auth/forgot-password
  * POST  /api/auth/complete-reset-password
  * PATCH /api/auth/profile
+ * GET   /api/auth/google/config
+ * GET   /api/auth/google/url
+ * GET   /api/auth/google/callback
+ * POST  /api/auth/google
  */
 
 import type { Express, Request, Response } from "express";
+import { randomBytes } from "crypto";
 import { z } from "zod";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
@@ -47,7 +52,24 @@ import {
   REFRESH_TOKEN_EXPIRES_IN,
   type AuthRequest,
 } from "../middleware/auth";
-import { hashRefreshToken, issueAuthTokens } from "../lib/auth-tokens";
+import { clearAuthCookies, hashRefreshToken, issueAuthTokens } from "../lib/auth-tokens";
+import {
+  GOOGLE_STATE_COOKIE_NAME,
+  buildGoogleAuthorizationUrl,
+  consumeGoogleOAuthState,
+  createGoogleOAuthState,
+  exchangeGoogleCodeForProfile,
+  getGoogleCallbackUrl,
+  getGoogleClientId,
+  getOAuthStateCookieOptions,
+  isGoogleIdTokenConfigured,
+  isGoogleOAuthConfigured,
+  isTrustedSameOriginRequest,
+  renderGoogleOAuthPopupHtml,
+  sanitizeInternalRedirect,
+  verifyGoogleIdToken,
+  type GoogleUserProfile,
+} from "../lib/google-oauth";
 import {
   resend,
   FROM_EMAIL,
@@ -56,7 +78,35 @@ import {
   OTP_COOLDOWN,
 } from "./shared/helpers";
 import { isMfaRequired } from "../services/mfa.service";
-import { normalizeLang, t } from "../services/i18n";
+import { normalizeLang, t, type Lang } from "../services/i18n";
+import { renderEvent } from "../services/email/templates";
+
+function resolveAuthEmailLang(req: Request, userLang?: string | null): Lang {
+  const headerLang =
+    (typeof req.body?.language === "string" ? req.body.language : "") ||
+    (typeof req.headers["x-app-language"] === "string" ? req.headers["x-app-language"] : "") ||
+    (typeof req.headers["accept-language"] === "string" ? req.headers["accept-language"].split(",")[0] : "") ||
+    userLang ||
+    "en";
+  return normalizeLang(headerLang);
+}
+
+function buildAuthEmail(kind: "verify" | "reset" | "verified", lang: Lang, code?: string, minutes?: number) {
+  const subject = t(`auth.${kind}.subject`, lang);
+  const text = t(`auth.${kind}.text`, lang, code ? { code, minutes } : undefined);
+  const html = renderEvent({
+    lang,
+    headingKey: `auth.${kind}.heading`,
+    introKey: `auth.${kind}.intro`,
+    details: code
+      ? [{ label: t("auth.code_label", lang), value: code }]
+      : undefined,
+    notes: minutes
+      ? [t("auth.expires_note", lang, { minutes })]
+      : undefined,
+  });
+  return { subject, text, html };
+}
 
 const MFA_TOKEN_SECRET = process.env.SESSION_SECRET ?? "mfa-fallback-dev-secret";
 function issueMfaToken(userId: string): string {
@@ -78,6 +128,17 @@ const registerSchema = z.object({
   // pass-through fields — not validated strictly but forwarded to storage
   phone: z.string().optional(),
   referralCode: z.string().optional(),
+  language: z.string().max(10).optional(),
+  legalAcceptances: z
+    .array(
+      z.object({
+        documentId: z.string().min(1).max(128),
+        versionId: z.string().min(1).max(128),
+        consentType: z.string().max(64).optional(),
+      })
+    )
+    .max(30)
+    .optional(),
 });
 
 export function registerAuthRoutes(app: Express): void {
@@ -90,7 +151,7 @@ export function registerAuthRoutes(app: Express): void {
         const firstError = parsed.error.errors[0];
         return res.status(400).json({ message: firstError?.message || "Invalid input" });
       }
-      const { email, password, firstName, lastName, phone, role, referralCode, countryCode } = parsed.data;
+      const { email, password, firstName, lastName, phone, role, referralCode, countryCode, language, legalAcceptances } = parsed.data;
 
       // Section C — password policy enforcement
       const pwCheck = validatePasswordStrength(password);
@@ -117,12 +178,14 @@ export function registerAuthRoutes(app: Express): void {
         });
         if (resend) {
           try {
-            const lang = normalizeLang(existingUser.languagePreference);
+            const lang = resolveAuthEmailLang(req, existingUser.languagePreference);
+            const mail = buildAuthEmail("verify", lang, otp, 5);
             await resend.emails.send({
               from: FROM_EMAIL,
               to: existingUser.email,
-              subject: t("auth.verify.subject", lang),
-              text: t("auth.verify.text", lang, { code: otp, minutes: 5 }),
+              subject: mail.subject,
+              html: mail.html,
+              text: mail.text,
             });
           } catch (emailError) {
             console.error("Failed to resend verification email (case B):", emailError);
@@ -172,6 +235,48 @@ export function registerAuthRoutes(app: Express): void {
         }
       }
 
+      if (legalAcceptances && legalAcceptances.length > 0) {
+        const ipAddress = (req.ip ?? req.headers["x-forwarded-for"]?.toString() ?? null);
+        const userAgent = req.headers["user-agent"] ?? null;
+        const langSnapshot = normalizeLang(language || user.languagePreference);
+        for (const item of legalAcceptances) {
+          try {
+            const valid = await pool.query(
+              `SELECT d.id AS document_id, v.id AS version_id, v.version
+                 FROM legal_documents d
+                 JOIN legal_document_versions v ON v.id = $2 AND v.document_id = d.id
+                WHERE d.id = $1
+                  AND d.status = 'published'
+                  AND v.status = 'published'
+                LIMIT 1`,
+              [item.documentId, item.versionId]
+            );
+            if (!valid.rows.length) continue;
+            await pool.query(
+              `INSERT INTO legal_acceptances
+                 (user_id, document_id, version_id, role_snapshot, ip_address, user_agent, source, metadata)
+               VALUES ($1, $2, $3, $4, $5, $6, 'registration', $7)
+               ON CONFLICT (user_id, version_id) DO NOTHING`,
+              [
+                user.id,
+                valid.rows[0].document_id,
+                valid.rows[0].version_id,
+                safeRole,
+                ipAddress,
+                userAgent,
+                JSON.stringify({
+                  consentType: item.consentType || null,
+                  language: langSnapshot,
+                  version: valid.rows[0].version,
+                }),
+              ]
+            );
+          } catch (legalErr) {
+            console.warn("[register] could not record legal acceptance:", (legalErr as Error).message);
+          }
+        }
+      }
+
       const otp = generateOtp();
       const otpHash = hashOtp(otp);
       const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
@@ -185,12 +290,14 @@ export function registerAuthRoutes(app: Express): void {
 
       if (resend) {
         try {
-          const lang = normalizeLang(user.languagePreference);
+          const lang = resolveAuthEmailLang(req, user.languagePreference);
+          const mail = buildAuthEmail("verify", lang, otp, 5);
           await resend.emails.send({
             from: FROM_EMAIL,
             to: user.email,
-            subject: t("auth.verify.subject", lang),
-            text: t("auth.verify.text", lang, { code: otp, minutes: 5 }),
+            subject: mail.subject,
+            html: mail.html,
+            text: mail.text,
           });
         } catch (emailError) {
           console.error("Failed to send verification email:", emailError);
@@ -299,6 +406,9 @@ export function registerAuthRoutes(app: Express): void {
   // ── POST /api/auth/logout ───────────────────────────────────────────────
   app.post("/api/auth/logout", async (req: Request, res: Response) => {
     try {
+      if (!isTrustedSameOriginRequest(req)) {
+        return res.status(403).json({ message: "Forbidden cross-origin request" });
+      }
       const refreshToken = req.cookies?.refreshToken;
       let userId: string | null = null;
       if (refreshToken) {
@@ -327,8 +437,7 @@ export function registerAuthRoutes(app: Express): void {
         await pool.query(`UPDATE users SET session_revoked_at = NOW() WHERE id = $1`, [userId]);
         invalidateAuthCache(userId);
       }
-      res.clearCookie("accessToken");
-      res.clearCookie("refreshToken");
+      clearAuthCookies(res);
       res.json({ message: "Logged out successfully" });
     } catch {
       res.status(500).json({ message: "Logout failed" });
@@ -448,12 +557,14 @@ export function registerAuthRoutes(app: Express): void {
 
       if (resend) {
         try {
-          const lang = normalizeLang(user.languagePreference);
+          const lang = resolveAuthEmailLang(req, user.languagePreference);
+          const mail = buildAuthEmail("verified", lang);
           await resend.emails.send({
             from: FROM_EMAIL,
             to: user.email,
-            subject: t("auth.verified.subject", lang),
-            text: t("auth.verified.text", lang),
+            subject: mail.subject,
+            html: mail.html,
+            text: mail.text,
           });
         } catch (e) { console.error("Verify confirmation email error", e); }
       }
@@ -505,12 +616,14 @@ export function registerAuthRoutes(app: Express): void {
       });
 
       if (resend) {
-        const lang = normalizeLang(user.languagePreference);
+        const lang = resolveAuthEmailLang(req, user.languagePreference);
+        const mail = buildAuthEmail("verify", lang, otp, 5);
         await resend.emails.send({
           from: FROM_EMAIL,
           to: user.email,
-          subject: t("auth.verify.subject", lang),
-          text: t("auth.verify.text", lang, { code: otp, minutes: 5 }),
+          subject: mail.subject,
+          html: mail.html,
+          text: mail.text,
         });
       }
 
@@ -568,12 +681,14 @@ export function registerAuthRoutes(app: Express): void {
 
       if (resend) {
         try {
-          const lang = normalizeLang(user.languagePreference);
+          const lang = resolveAuthEmailLang(req, user.languagePreference);
+          const mail = buildAuthEmail("reset", lang, resetCode, 15);
           await resend.emails.send({
             from: FROM_EMAIL,
             to: user.email,
-            subject: t("auth.reset.subject", lang),
-            text: t("auth.reset.text", lang, { code: resetCode, minutes: 15 }),
+            subject: mail.subject,
+            html: mail.html,
+            text: mail.text,
           });
         } catch (emailError) {
           console.error("Failed to send reset email:", emailError);
@@ -830,4 +945,421 @@ export function registerAuthRoutes(app: Express): void {
       }
     });
   }
+
+  // ── Google OAuth 2.0 / OpenID Connect (Login & Registration) ─────────────
+  async function completeGoogleAuthentication(
+    req: Request,
+    res: Response,
+    profile: GoogleUserProfile,
+    opts: {
+      mode: "login" | "register";
+      role: "patient" | "provider";
+      countryCode: "HU" | "IR";
+      referralCode?: string;
+      consentsAccepted: boolean;
+      redirectTo: string;
+    },
+  ): Promise<
+    | {
+        ok: true;
+        mfaRequired: true;
+        mfaToken: string;
+        redirectTo: string;
+      }
+    | {
+        ok: true;
+        mfaRequired: false;
+        user: any;
+        accessToken: string;
+        isNewUser: boolean;
+        redirectTo: string;
+      }
+    | {
+        ok: false;
+        status: number;
+        code?: string;
+        reason?: string | null;
+        message: string;
+      }
+  > {
+    const email = profile.email.trim().toLowerCase();
+    let user = await storage.getUserByGoogleId(profile.sub);
+    if (!user) {
+      user = await storage.getUserByEmail(email);
+    }
+
+    const safeRedirect = sanitizeInternalRedirect(opts.redirectTo);
+
+    if (user) {
+      if (user.isSuspended) {
+        return {
+          ok: false,
+          status: 403,
+          code: "ACCOUNT_SUSPENDED",
+          reason: user.suspensionReason || null,
+          message: `Your account has been suspended. Reason: ${user.suspensionReason || "No reason provided"}`,
+        };
+      }
+
+      if (user.role === "provider") {
+        const provider = await storage.getProviderByUserId(user.id);
+        if (provider && provider.status === "suspended") {
+          return {
+            ok: false,
+            status: 403,
+            code: "PROVIDER_SUSPENDED",
+            reason: (provider as any).suspensionReason || null,
+            message: "Your provider account has been suspended.",
+          };
+        }
+        if (!provider) {
+          try {
+            await storage.createProvider({
+              userId: user.id,
+              status: "draft",
+              isVerified: false,
+              isActive: true,
+              countryCode: user.countryCode || "HU",
+            } as any);
+          } catch (e) {
+            console.warn("[google-auth] provider draft seed:", (e as Error).message);
+          }
+        }
+      }
+
+      const updates: Record<string, any> = {};
+      if (!(user as any).googleId) updates.googleId = profile.sub;
+      if (!user.isEmailVerified) updates.isEmailVerified = true;
+      if (!user.avatarUrl && profile.picture) updates.avatarUrl = profile.picture;
+      if ((user as any).authProvider === "local") updates.authProvider = "both";
+
+      if (Object.keys(updates).length > 0) {
+        const updated = await storage.updateUser(user.id, updates);
+        if (updated) user = updated;
+      }
+
+      const mfaEnabled = await isMfaRequired(user.id);
+      if (mfaEnabled) {
+        const mfaToken = issueMfaToken(user.id);
+        return {
+          ok: true,
+          mfaRequired: true,
+          mfaToken,
+          redirectTo: safeRedirect,
+        };
+      }
+
+      await pool.query(`UPDATE users SET session_revoked_at = NULL WHERE id = $1`, [user.id]);
+      const { accessToken } = await issueAuthTokens(res, user);
+      invalidateAuthCache(user.id);
+      pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [user.id]).catch(() => null);
+
+      const { password: _, ...userWithoutPassword } = user;
+      return {
+        ok: true,
+        mfaRequired: false,
+        user: userWithoutPassword,
+        accessToken,
+        isNewUser: false,
+        redirectTo: safeRedirect,
+      };
+    }
+
+    // Create a brand-new user authenticated by Google
+    const safeRole: "patient" | "provider" = opts.role === "provider" ? "provider" : "patient";
+    const resolvedCountry: CountryCode = isCountryCode(opts.countryCode) ? opts.countryCode : "HU";
+
+    let referrerUser: any = null;
+    if (opts.referralCode && opts.referralCode.trim()) {
+      try {
+        referrerUser = await storage.getUserByReferralCode(opts.referralCode.trim());
+      } catch {
+        referrerUser = null;
+      }
+    }
+
+    const randomPasswordHash = await bcrypt.hash(randomBytes(32).toString("hex"), 10);
+    const createdUser = await storage.createUser({
+      email,
+      password: randomPasswordHash,
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      role: safeRole,
+      countryCode: resolvedCountry,
+      isEmailVerified: true,
+      googleId: profile.sub,
+      authProvider: "google",
+      avatarUrl: profile.picture || null,
+      referredByUserId: referrerUser ? referrerUser.id : null,
+    } as any);
+
+    if (referrerUser && referrerUser.id !== createdUser.id) {
+      try {
+        await storage.createReferral({
+          referrerUserId: referrerUser.id,
+          referredUserId: createdUser.id,
+        } as any);
+      } catch (e) {
+        console.warn("[google-auth] referral error:", (e as Error).message);
+      }
+    }
+
+    if (safeRole === "provider") {
+      try {
+        const existingProv = await storage.getProviderByUserId(createdUser.id);
+        if (!existingProv) {
+          await storage.createProvider({
+            userId: createdUser.id,
+            status: "draft",
+            isVerified: false,
+            isActive: true,
+            countryCode: resolvedCountry,
+          } as any);
+        }
+      } catch (e) {
+        console.warn("[google-auth] provider draft seed:", (e as Error).message);
+      }
+    } else if (opts.consentsAccepted) {
+      const consentTypes = ["treatment", "privacy", "telemedicine", "terms", "declaration"];
+      await Promise.all(
+        consentTypes.map((consentType) =>
+          storage
+            .createPatientConsent({
+              userId: createdUser.id,
+              consentType,
+              isAccepted: true,
+              consentVersion: "1.0",
+              ipAddress: String(req.ip || req.headers["x-forwarded-for"] || req.socket.remoteAddress || ""),
+              userAgent: String(req.headers["user-agent"] || ""),
+            } as any)
+            .catch(() => null),
+        ),
+      );
+    }
+
+    await pool.query(`UPDATE users SET session_revoked_at = NULL WHERE id = $1`, [createdUser.id]);
+    const { accessToken } = await issueAuthTokens(res, createdUser);
+    invalidateAuthCache(createdUser.id);
+    pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [createdUser.id]).catch(() => null);
+
+    const { password: _, ...userWithoutPassword } = createdUser;
+    return {
+      ok: true,
+      mfaRequired: false,
+      user: userWithoutPassword,
+      accessToken,
+      isNewUser: true,
+      redirectTo: safeRedirect,
+    };
+  }
+
+  // ── GET /api/auth/google/config ─────────────────────────────────────────
+  app.get("/api/auth/google/config", (req: Request, res: Response) => {
+    res.json({
+      configured: isGoogleOAuthConfigured(),
+      idTokenConfigured: isGoogleIdTokenConfigured(),
+      clientId: getGoogleClientId() || "",
+      callbackUrl: getGoogleCallbackUrl(req),
+    });
+  });
+
+  // ── GET /api/auth/google/url ────────────────────────────────────────────
+  app.get("/api/auth/google/url", (req: Request, res: Response) => {
+    if (!isGoogleOAuthConfigured()) {
+      return res.status(400).json({
+        code: "GOOGLE_NOT_CONFIGURED",
+        message: "Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to enable it.",
+      });
+    }
+
+    const mode = req.query.mode === "register" ? "register" : "login";
+    const role = req.query.role === "provider" ? "provider" : "patient";
+    const countryCodeRaw = typeof req.query.countryCode === "string" ? req.query.countryCode.toUpperCase() : "HU";
+    const countryCode: "HU" | "IR" = countryCodeRaw === "IR" ? "IR" : "HU";
+    const referralCode = typeof req.query.referralCode === "string" ? req.query.referralCode.trim() : undefined;
+    const consentsAccepted = req.query.consentsAccepted === "true";
+    const redirectTo = sanitizeInternalRedirect(
+      typeof req.query.redirect === "string" ? req.query.redirect : "/",
+    );
+
+    const { state, nonce, oidcNonce, codeChallenge } = createGoogleOAuthState({
+      mode,
+      role,
+      countryCode,
+      referralCode,
+      consentsAccepted,
+      redirectTo,
+    });
+
+    const redirectUri = getGoogleCallbackUrl(req);
+    const url = buildGoogleAuthorizationUrl({
+      redirectUri,
+      state,
+      codeChallenge,
+      oidcNonce,
+    });
+
+    res.cookie(GOOGLE_STATE_COOKIE_NAME, nonce, getOAuthStateCookieOptions(req));
+    res.json({ url, callbackUrl: redirectUri });
+  });
+
+  // ── GET /api/auth/google/callback (+ trailing slash variant) ───────────
+  const handleGoogleCallback = async (req: Request, res: Response) => {
+    const cookieOpts = getOAuthStateCookieOptions(req);
+    res.clearCookie(GOOGLE_STATE_COOKIE_NAME, {
+      httpOnly: cookieOpts.httpOnly,
+      secure: cookieOpts.secure,
+      sameSite: cookieOpts.sameSite,
+      path: cookieOpts.path,
+    });
+
+    const providerError = typeof req.query.error === "string" ? req.query.error : "";
+    if (providerError) {
+      const desc =
+        typeof req.query.error_description === "string" && req.query.error_description
+          ? req.query.error_description
+          : providerError === "access_denied"
+            ? "Google sign-in was cancelled."
+            : `Google sign-in failed (${providerError}).`;
+      return res.status(400).type("html").send(
+        renderGoogleOAuthPopupHtml({ type: "OAUTH_AUTH_ERROR", error: desc }),
+      );
+    }
+
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    const incomingState = typeof req.query.state === "string" ? req.query.state : "";
+    const cookieNonce = req.cookies?.[GOOGLE_STATE_COOKIE_NAME];
+
+    const stateEntry = consumeGoogleOAuthState(incomingState, cookieNonce);
+    if (!stateEntry || !code) {
+      return res.status(400).type("html").send(
+        renderGoogleOAuthPopupHtml({
+          type: "OAUTH_AUTH_ERROR",
+          error: "Invalid or expired Google sign-in session. Please try again.",
+        }),
+      );
+    }
+
+    try {
+      const redirectUri = getGoogleCallbackUrl(req);
+      const profile = await exchangeGoogleCodeForProfile({
+        code,
+        codeVerifier: stateEntry.codeVerifier,
+        redirectUri,
+        expectedOidcNonce: stateEntry.oidcNonce,
+      });
+
+      const result = await completeGoogleAuthentication(req, res, profile, {
+        mode: stateEntry.mode,
+        role: stateEntry.role,
+        countryCode: stateEntry.countryCode,
+        referralCode: stateEntry.referralCode,
+        consentsAccepted: stateEntry.consentsAccepted,
+        redirectTo: stateEntry.redirectTo,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).type("html").send(
+          renderGoogleOAuthPopupHtml({
+            type: "OAUTH_AUTH_ERROR",
+            code: result.code,
+            reason: result.reason ?? null,
+            error: result.message,
+          }),
+        );
+      }
+
+      if (result.mfaRequired) {
+        return res.status(200).type("html").send(
+          renderGoogleOAuthPopupHtml({
+            type: "OAUTH_AUTH_SUCCESS",
+            mfaRequired: true,
+            mfaToken: result.mfaToken,
+            redirectTo: result.redirectTo,
+          }, result.redirectTo),
+        );
+      }
+
+      return res.status(200).type("html").send(
+        renderGoogleOAuthPopupHtml({
+          type: "OAUTH_AUTH_SUCCESS",
+          redirectTo: result.redirectTo,
+          isNewUser: result.isNewUser,
+        }, result.redirectTo),
+      );
+    } catch (err: any) {
+      console.error("[google-auth] callback error:", err?.message || err);
+      return res.status(400).type("html").send(
+        renderGoogleOAuthPopupHtml({
+          type: "OAUTH_AUTH_ERROR",
+          error: err?.message || "Google authentication failed.",
+        }),
+      );
+    }
+  };
+
+  app.get("/api/auth/google/callback", handleGoogleCallback);
+  app.get("/api/auth/google/callback/", handleGoogleCallback);
+
+  // ── POST /api/auth/google (Direct Google ID Token sign-in / sign-up) ─────
+  const googleTokenSchema = z.object({
+    credential: z.string().min(10, "Google credential token is required"),
+    mode: z.enum(["login", "register"]).optional().default("login"),
+    role: z.enum(["patient", "provider"]).optional().default("patient"),
+    countryCode: z.enum(["HU", "IR"]).optional().default("HU"),
+    referralCode: z.string().optional(),
+    consentsAccepted: z.boolean().optional().default(false),
+    redirectTo: z.string().optional().default("/"),
+  });
+
+  app.post("/api/auth/google", authLimiter, async (req: Request, res: Response) => {
+    try {
+      if (!isTrustedSameOriginRequest(req)) {
+        return res.status(403).json({ message: "Forbidden cross-origin request" });
+      }
+      if (!isGoogleIdTokenConfigured()) {
+        return res.status(400).json({
+          code: "GOOGLE_NOT_CONFIGURED",
+          message: "Google Sign-In is not configured yet. Add GOOGLE_CLIENT_ID to enable it.",
+        });
+      }
+
+      const parsed = googleTokenSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message || "Invalid request" });
+      }
+
+      const profile = await verifyGoogleIdToken(parsed.data.credential);
+      const result = await completeGoogleAuthentication(req, res, profile, {
+        mode: parsed.data.mode,
+        role: parsed.data.role,
+        countryCode: parsed.data.countryCode,
+        referralCode: parsed.data.referralCode,
+        consentsAccepted: parsed.data.consentsAccepted,
+        redirectTo: parsed.data.redirectTo,
+      });
+
+      if (!result.ok) {
+        return res.status(result.status).json({
+          code: result.code,
+          reason: result.reason ?? null,
+          message: result.message,
+        });
+      }
+
+      if (result.mfaRequired) {
+        return res.json({ mfa_required: true, mfa_token: result.mfaToken });
+      }
+
+      res.json({
+        user: result.user,
+        accessToken: result.accessToken,
+        isNewUser: result.isNewUser,
+        redirectTo: result.redirectTo,
+      });
+    } catch (err: any) {
+      console.error("[google-auth] ID token auth error:", err?.message || err);
+      res.status(401).json({ message: err?.message || "Google authentication failed" });
+    }
+  });
 }

@@ -33,6 +33,7 @@ import {
 import { differenceInDays, parseISO } from "date-fns";
 import i18n from "@/lib/i18n";
 import { Switch } from "@/components/ui/switch";
+import { localizePersonName } from "@shared/display-localization";
 
 function formatAdminDate(value: string | Date, mode: "monthYear" | "date" | "dateTime") {
   const options: Intl.DateTimeFormatOptions = mode === "monthYear"
@@ -1163,7 +1164,7 @@ function ProviderCommandHeader({
   const isApproved = prov.status === "approved" || prov.status === "active";
   const isDeactivated = prov.status === "deactivated";
   const isSuspended = user?.isSuspended;
-  const fullName = `${user?.firstName || ""} ${user?.lastName || ""}`.trim();
+  const fullName = localizePersonName(`${user?.firstName || ""} ${user?.lastName || ""}`.trim(), i18n.language);
   const risk = riskLabel(metrics.computedRisk);
   const healthScore = Math.max(0, 100 - metrics.computedRisk);
 
@@ -1223,7 +1224,7 @@ function ProviderCommandHeader({
             <span className={`text-xs px-2 py-0.5 rounded-full border font-medium ${risk.color}`}>
               {t("admin_tools.ops.risk", "Risk")}: {t(`admin_tools.ops.risk_level.${risk.label.toLowerCase()}`, risk.label)} ({metrics.computedRisk})
             </span>
-           <span className="text-xs text-slate-400">{prov.countryCode} · ID …{prov.id?.slice(-6)}</span>
+           <span className="text-xs text-slate-400">{prov.countryCode} · {t("admin.id", "ID")} …{prov.id?.slice(-6)}</span>
           </div>
           {user?.email && (
             <div className="flex items-center gap-3 mt-1.5 flex-wrap">

@@ -47,6 +47,8 @@ import {
 import { useTranslation } from "react-i18next";
 import { formatDate as formatDateTz } from "@/lib/datetime";
 import { reportVisitTypeLabel } from "@/lib/report-localization";
+import { localizePersonName } from "@shared/display-localization";
+import { localizeMedicalTerm } from "@/lib/medical-localization";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -187,7 +189,7 @@ function HeroGreeting({ user, nextAppt }: { user: any; nextAppt?: AppointmentWit
 // ── Section 2 — Today's Care ──────────────────────────────────────────────────
 
 function TodaysCare({ appointments, isLoading }: { appointments?: AppointmentWithDetails[]; isLoading: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [, navigate] = useLocation();
 
   const upcoming = useMemo(
@@ -237,7 +239,8 @@ function TodaysCare({ appointments, isLoading }: { appointments?: AppointmentWit
     );
   }
 
-  const providerName = `${next.provider?.user?.firstName || ""} ${next.provider?.user?.lastName || ""}`.trim() || t("patient_home.your_provider", "Your Provider");
+  const rawProviderName = `${next.provider?.user?.firstName || ""} ${next.provider?.user?.lastName || ""}`.trim();
+  const providerName = rawProviderName ? localizePersonName(rawProviderName, (i18n.language || "en").split("-")[0]) : t("patient_home.your_provider", "Your Provider");
   const dateLabel = next.date
     ? formatDateTz(String(next.date).slice(0, 10) + "T12:00:00", {
         weekday: "long",
@@ -269,12 +272,12 @@ function TodaysCare({ appointments, isLoading }: { appointments?: AppointmentWit
           />
           <div className="min-w-0 flex-1">
             <h3 className="font-bold text-lg text-foreground leading-tight">{providerName}</h3>
-             <p className="text-muted-foreground text-sm mt-0.5">{next.service?.name || t("patient_home.consultation", "Consultation")}</p>
+             <p className="text-muted-foreground text-sm mt-0.5">{next.service?.name ? localizeMedicalTerm(next.service.name, t) : t("patient_home.consultation", "Consultation")}</p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 mt-3 text-sm text-muted-foreground">
               <span className="flex items-center gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-primary/60" />
                 {dateLabel}
-                {next.startTime ? ` at ${next.startTime}` : ""}
+                {next.startTime ? ` ${t("common.at", "at")} ${next.startTime}` : ""}
               </span>
               <span className="flex items-center gap-1.5">
                 {visitTypeIcon(next.visitType)}
@@ -288,7 +291,7 @@ function TodaysCare({ appointments, isLoading }: { appointments?: AppointmentWit
           <Button asChild size="sm" className="rounded-xl gap-1.5 flex-1 sm:flex-none" data-testid="btn-view-appointment">
             <Link href={`/appointments/${next.id}`}>
                {t("patient_home.view_details", "View Details")}
-              <ArrowRight className="h-3.5 w-3.5" />
+              <ArrowRight className="h-3.5 w-3.5 rtl:rotate-180" />
             </Link>
           </Button>
           {isVideo && (next as any).videoRoomUrl && (
@@ -446,7 +449,7 @@ function AttentionRequired({
             </div>
             {a.href && (
               <Button asChild size="sm" variant="ghost" className="flex-shrink-0 rounded-lg h-7 text-xs px-3" data-testid={`alert-action-${a.id}`}>
-                <Link href={a.href}>{a.actionLabel || t("patient_home.alert_view_fallback", "View")} <ChevronRight className="h-3 w-3 ml-0.5" /></Link>
+                <Link href={a.href}>{a.actionLabel || t("patient_home.alert_view_fallback", "View")} <ChevronRight className="h-3 w-3 ms-0.5 rtl:rotate-180" /></Link>
               </Button>
             )}
           </div>
@@ -559,7 +562,7 @@ function ActivePrescriptions({ patientId }: { patientId?: string }) {
         </h2>
         <Button asChild variant="ghost" size="sm" className="text-xs text-muted-foreground h-7 rounded-lg" data-testid="btn-view-all-prescriptions">
           <Link href="/health-records">
-            {t("patient_sweep.home_view_all", "View all")} <ChevronRight className="h-3 w-3 ml-0.5" />
+            {t("patient_sweep.home_view_all", "View all")} <ChevronRight className="h-3 w-3 ms-0.5 rtl:rotate-180" />
           </Link>
         </Button>
       </div>
@@ -593,7 +596,8 @@ function ActivePrescriptions({ patientId }: { patientId?: string }) {
 // ── Section 6 — Family Health ─────────────────────────────────────────────────
 
 function FamilyHealth({ familyMembers, isLoading }: { familyMembers?: any[]; isLoading: boolean }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   if (isLoading) return <CardSkeleton />;
   if (!familyMembers?.length) return null;
 
@@ -604,10 +608,10 @@ function FamilyHealth({ familyMembers, isLoading }: { familyMembers?: any[]; isL
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
           <Users className="h-4 w-4 text-blue-500" />
-          Family Health
+          {t("home_family_health", "Family Health")}
         </h2>
         <Button asChild variant="ghost" size="sm" className="text-xs text-muted-foreground h-7 rounded-lg" data-testid="btn-view-all-family">
-          <Link href="/family-members">{t("home_view_all")} <ChevronRight className="h-3 w-3 ml-0.5" /></Link>
+          <Link href="/family-members">{t("home_view_all")} <ChevronRight className="h-3 w-3 ms-0.5 rtl:rotate-180" /></Link>
         </Button>
       </div>
       <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -619,8 +623,8 @@ function FamilyHealth({ familyMembers, isLoading }: { familyMembers?: any[]; isL
                   {(m.firstName || m.name || "?").charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <p className="font-semibold text-sm text-foreground truncate">{m.firstName || m.name}</p>
-                  <p className="text-xs text-muted-foreground capitalize">{m.relationship}</p>
+                  <p className="font-semibold text-sm text-foreground truncate">{localizePersonName(m.firstName || m.name || "", activeLng)}</p>
+                  <p className="text-xs text-muted-foreground capitalize">{t(`family.rel_${String(m.relationship || "").toLowerCase()}`, { defaultValue: m.relationship })}</p>
                 </div>
               </div>
               <div className="flex gap-2">
@@ -642,7 +646,7 @@ function FamilyHealth({ familyMembers, isLoading }: { familyMembers?: any[]; isL
             <Button asChild variant="ghost" className="gap-2 text-sm text-muted-foreground" data-testid="btn-add-family-member">
               <Link href="/family-members">
                 <Plus className="h-4 w-4" />
-                Add Member
+                {t("family_add_member", "Add Member")}
               </Link>
             </Button>
           </CardContent>
@@ -735,7 +739,7 @@ function BenefitsCenter({
                   <p className="font-bold text-sm text-foreground mt-0.5">{b.value}</p>
                 </div>
                 <span className="text-xs text-primary font-medium flex items-center gap-1">
-                  {b.action} <ArrowRight className="h-3 w-3" />
+                  {b.action} <ArrowRight className="h-3 w-3 rtl:rotate-180" />
                 </span>
               </CardContent>
             </Card>
@@ -749,7 +753,8 @@ function BenefitsCenter({
 // ── Section 8 — Recent Activity Timeline ──────────────────────────────────────
 
 function RecentActivity({ appointments }: { appointments?: AppointmentWithDetails[] }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const recent = useMemo(() => {
     const events: Array<{ id: string; label: string; sub: string; date: string; icon: React.ReactNode; color: string }> = [];
 
@@ -757,7 +762,8 @@ function RecentActivity({ appointments }: { appointments?: AppointmentWithDetail
       .filter((a) => a.status === "completed" || a.status === "cancelled" || a.status === "confirmed")
       .slice(0, 5)
       .forEach((a) => {
-         const provName = `${a.provider?.user?.firstName || ""} ${a.provider?.user?.lastName || ""}`.trim() || t("patient_home.provider", "Provider");
+         const rawProv = `${a.provider?.user?.firstName || ""} ${a.provider?.user?.lastName || ""}`.trim();
+         const provName = rawProv ? localizePersonName(rawProv, activeLng) : t("patient_home.provider", "Provider");
         const dateStr = a.updatedAt ? String(a.updatedAt) : String(a.date || "");
         if (a.status === "completed") {
           events.push({
@@ -903,7 +909,7 @@ function ManageSection() {
         </div>
         <Button asChild variant="outline" size="sm" className="rounded-xl flex-shrink-0 border-border/60" data-testid="btn-full-dashboard">
           <Link href="/patient/dashboard">
-            {t("patient_sweep.home_open", "Open")} <ArrowRight className="h-3.5 w-3.5 ml-1" />
+            {t("patient_sweep.home_open", "Open")} <ArrowRight className="h-3.5 w-3.5 ms-1 rtl:rotate-180" />
           </Link>
         </Button>
       </CardContent>

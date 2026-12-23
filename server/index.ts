@@ -26,6 +26,8 @@ import {
   runPaymentArchitectureMigration,
   runBookingPricingSnapshotMigration,
   runCatalogSeed,
+  isDatabaseConfigured,
+  isOfflineFallbackActive,
   pool,
 } from "./db";
 import { globalApiLimiter } from "./middleware/rateLimiter";
@@ -51,9 +53,9 @@ app.use(
       ? {
           directives: {
             defaultSrc:     ["'self'"],
-            scriptSrc:      ["'self'", "'unsafe-inline'", "js.stripe.com", "*.daily.co"],
-            styleSrc:       ["'self'", "'unsafe-inline'"],
-            imgSrc:         ["'self'", "data:", "blob:", "*.cloudinary.com", "res.cloudinary.com", "*.stripe.com"],
+            scriptSrc:      ["'self'", "'unsafe-inline'", "js.stripe.com", "*.daily.co", "https://accounts.google.com"],
+            styleSrc:       ["'self'", "'unsafe-inline'", "https://accounts.google.com"],
+            imgSrc:         ["'self'", "data:", "blob:", "*.cloudinary.com", "res.cloudinary.com", "*.stripe.com", "*.googleusercontent.com"],
             fontSrc:        ["'self'", "data:"],
             connectSrc:     [
               "'self'",
@@ -63,8 +65,10 @@ app.use(
               "*.daily.co",
               "wss://*.daily.co",
               "*.resend.com",
+              "https://accounts.google.com",
+              "https://oauth2.googleapis.com",
             ],
-            frameSrc:       ["'self'", "js.stripe.com", "hooks.stripe.com", "*.daily.co"],
+            frameSrc:       ["'self'", "js.stripe.com", "hooks.stripe.com", "*.daily.co", "https://accounts.google.com"],
             frameAncestors: ["'none'"],
             mediaSrc:       ["'self'", "blob:", "*.cloudinary.com", "*.daily.co"],
             workerSrc:      ["'self'", "blob:"],
@@ -81,8 +85,8 @@ app.use(
     xXssProtection: true,
     // Prevent MIME sniffing
     xContentTypeOptions: true,
-    // Clickjacking protection
-    frameguard: { action: "deny" },
+    // Clickjacking protection (allow iframe embedding in AI Studio dev preview)
+    frameguard: isProd ? { action: "deny" } : false,
     // Disable DNS prefetching
     dnsPrefetchControl: { allow: false },
     // No-referrer for cross-origin requests
@@ -143,9 +147,12 @@ app.use(
 
 app.use(express.urlencoded({ limit: "50mb", extended: false }));
 
+import { localizeErrorMessage, normalizeErrorLang } from "@shared/error-localization";
+
 // Serve locally-uploaded avatar images (fallback when Cloudinary is not configured)
 import pathMod from "path";
 import fsMod from "fs";
+import { createHash } from "crypto";
 const _uploadsDir = pathMod.join(process.cwd(), "uploads");
 if (!fsMod.existsSync(_uploadsDir)) fsMod.mkdirSync(_uploadsDir, { recursive: true });
 app.use("/uploads", express.static(_uploadsDir));
@@ -171,12 +178,48 @@ app.use((req, res, next) => {
   let _capturedBytes = 0;
   const originalResJson = res.json;
   res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
+    let payload = bodyJson;
+    if (res.statusCode >= 400 && payload && typeof payload === "object" && !Array.isArray(payload)) {
+      const headerLang =
+        (typeof req.query?.lang === "string" ? req.query.lang : "") ||
+        (typeof req.headers["x-app-language"] === "string" ? req.headers["x-app-language"] : "") ||
+        (typeof req.headers["accept-language"] === "string" ? req.headers["accept-language"].split(",")[0] : "") ||
+        (typeof (req as any).user?.languagePreference === "string" ? (req as any).user.languagePreference : "");
+      const lang = normalizeErrorLang(headerLang);
+      if (lang !== "en") {
+        try {
+          const cloned: Record<string, any> = { ...payload };
+          if (typeof cloned.message === "string" && cloned.message.trim()) {
+            cloned.message = localizeErrorMessage(cloned.message, lang);
+          }
+          if (typeof cloned.error === "string" && cloned.error.trim()) {
+            cloned.error = localizeErrorMessage(cloned.error, lang);
+          }
+          if (typeof cloned.willLockAfter === "string" && cloned.willLockAfter.trim()) {
+            cloned.willLockAfter = localizeErrorMessage(cloned.willLockAfter, lang);
+          }
+          if (typeof cloned.reason === "string" && cloned.reason.trim()) {
+            cloned.reason = localizeErrorMessage(cloned.reason, lang);
+          }
+          if (Array.isArray(cloned.errors)) {
+            cloned.errors = cloned.errors.map((e: any) =>
+              e && typeof e === "object" && typeof e.message === "string"
+                ? { ...e, message: localizeErrorMessage(e.message, lang) }
+                : e,
+            );
+          }
+          payload = cloned;
+        } catch {
+          // Keep original payload if cloning fails
+        }
+      }
+    }
+    capturedJsonResponse = payload;
     try {
-      const serialized = JSON.stringify(bodyJson);
+      const serialized = JSON.stringify(payload);
       _capturedBytes = Buffer.byteLength(serialized, "utf8");
     } catch { _capturedBytes = 0; }
-    return originalResJson.apply(res, [bodyJson, ...args]);
+    return originalResJson.apply(res, [payload, ...args]);
   };
 
   res.on("finish", () => {
@@ -220,48 +263,122 @@ app.use((req, res, next) => {
     log("Vite dev server configured");
   }
 
-  // ALWAYS serve the app on the port specified in the environment variable PORT
-  // Other ports are firewalled. Default to 5000 if not specified.
-  // this serves both the API and the client.
-  // It is the only port that is not firewalled.
-  const port = parseInt(process.env.PORT || "5000", 10);
+  // ALWAYS serve the app on the expected application port (3000 in AI Studio preview,
+  // avoiding collision with NGINX_PORT=8080 when nginx proxies to port 3000).
+  const port = parseInt(
+    process.env.DEFAULT_APP_PORT ||
+      (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT
+        ? process.env.PORT
+        : "3000"),
+    10,
+  );
 
-  // Start listening immediately so Replit's health check passes within the 60s window.
+  // Start listening immediately so health checks pass within the startup window.
   // Readiness and schedulers remain gated on successful current schema setup.
   httpServer.listen(port, "0.0.0.0", () => {
     log(`serving on port ${port}`);
     markListening();
 
-    // Install current schema contracts before reporting readiness.
-    const pricingSnapshotMigration = runBookingPricingSnapshotMigration();
-    pricingSnapshotMigration
-      .then(() => runProviderSettlementMigration())
-      .then(() => runPaymentArchitectureMigration())
-      .then(() => runStartupMigrations())
-      .then(() => {
-        markReady();
-        log("[startup] database migrations ready");
-        runCatalogSeed().catch((e: Error) =>
-          console.warn("[db:catalog] seed error:", e.message),
-        );
+    if (!isDatabaseConfigured || isOfflineFallbackActive()) {
+      markReady();
+      log("[startup] offline dev stub ready (no database configured)");
+      return;
+    }
 
-        // All crons start only after migrations have completed successfully.
-        Promise.all([
-          import("./reminderCron"),
-          import("./crons/ledger-reconcile"),
-          import("./crons/metrics-snapshot"),
-        ]).then(([reminder, reconcile, metrics]) => {
-          reminder.startReminderCron();
-          reconcile.startLedgerReconcileCron();
-          metrics.startMetricsSnapshotCron();
-          scheduler.start();
-        }).catch((e: Error) => {
-          console.warn("[scheduler] registration failed:", e.message);
-        });
-      })
-      .catch((e: Error) => {
-        markReadinessFailed(e);
-        console.warn("[db] startup migration error:", e.message);
+    // Install current schema contracts before reporting readiness.
+    // To avoid repeating 680+ remote DDL round-trips (~2 min) on every dev restart,
+    // record a SHA-256 fingerprint of server/db.ts once migrations finish.
+    const computeMigrationFingerprint = (): string | null => {
+      try {
+        const dbFile = pathMod.join(process.cwd(), "server", "db.ts");
+        if (!fsMod.existsSync(dbFile)) return null;
+        return createHash("sha256").update(fsMod.readFileSync(dbFile)).digest("hex");
+      } catch {
+        return null;
+      }
+    };
+
+    const startSchedulers = () => {
+      Promise.all([
+        import("./reminderCron"),
+        import("./crons/ledger-reconcile"),
+        import("./crons/metrics-snapshot"),
+      ]).then(([reminder, reconcile, metrics]) => {
+        reminder.startReminderCron();
+        reconcile.startLedgerReconcileCron();
+        metrics.startMetricsSnapshotCron();
+        scheduler.start();
+      }).catch((e: Error) => {
+        console.warn("[scheduler] registration failed:", e.message);
       });
+    };
+
+    const runMigrationsIfNeeded = async () => {
+      const fingerprint = !isProd && process.env.FORCE_MIGRATIONS !== "true"
+        ? computeMigrationFingerprint()
+        : null;
+
+      if (fingerprint) {
+        try {
+          await pool.query(`
+            CREATE TABLE IF NOT EXISTS app_startup_migration_state (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              db_ts_sha256 TEXT NOT NULL,
+              applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+          `);
+          const res = await pool.query(
+            `SELECT db_ts_sha256 FROM app_startup_migration_state WHERE id = 1`,
+          );
+          if (res.rows[0]?.db_ts_sha256 === fingerprint) {
+            markReady();
+            log("[startup] database schema up-to-date (cached fingerprint match) — skipping redundant migrations");
+            startSchedulers();
+            return;
+          }
+        } catch (err: any) {
+          console.warn("[db] migration fingerprint check failed, running full migrations:", err?.message);
+        }
+      }
+
+      await runBookingPricingSnapshotMigration();
+      await runProviderSettlementMigration();
+      await runPaymentArchitectureMigration();
+      await runStartupMigrations();
+
+      if (isOfflineFallbackActive()) {
+        markReady();
+        log("[startup] offline dev mode ready (database unreachable)");
+        return;
+      }
+
+      if (fingerprint) {
+        await pool.query(
+          `INSERT INTO app_startup_migration_state (id, db_ts_sha256, applied_at)
+           VALUES (1, $1, NOW())
+           ON CONFLICT (id) DO UPDATE SET db_ts_sha256 = EXCLUDED.db_ts_sha256, applied_at = NOW()`,
+          [fingerprint],
+        ).catch((err: any) => {
+          console.warn("[db] failed to store migration fingerprint:", err?.message);
+        });
+      }
+
+      markReady();
+      log("[startup] database migrations ready");
+      runCatalogSeed().catch((e: Error) =>
+        console.warn("[db:catalog] seed error:", e.message),
+      );
+      startSchedulers();
+    };
+
+    runMigrationsIfNeeded().catch((e: Error) => {
+      if (!isProd) {
+        markReady();
+        console.warn("[db] startup migration skipped in offline dev mode:", e.message);
+        return;
+      }
+      markReadinessFailed(e);
+      console.warn("[db] startup migration error:", e.message);
+    });
   });
 })();

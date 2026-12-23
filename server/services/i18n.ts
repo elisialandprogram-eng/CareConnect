@@ -4,6 +4,9 @@
  * Falls back to en if the requested language is missing a key.
  */
 
+import { localizeMedicalTermServer } from "./i18n-medical-catalog";
+import { localizeDisplayName, localizePlace } from "@shared/display-localization";
+
 export type Lang = "en" | "hu" | "fa";
 
 type Dict = Record<string, string>;
@@ -69,11 +72,25 @@ const STRINGS: Bundle = {
     "invoice.platform_footer": "Healthcare booking platform",
     "invoice.healthcare_service": "Healthcare service",
     "invoice.provider_fallback": "Provider",
+    "invoice.default_tagline": "Quality healthcare delivered.",
+    "invoice.default_payment_instructions": "Please complete payment by the due date shown above.",
+    "invoice.default_footer_text": "Thank you for choosing {{companyName}}. For questions about this invoice, contact {{email}}.",
+    "invoice.default_terms_text": "Payment is due within 7 days of the invoice date unless otherwise agreed.",
+    "invoice.tax_id": "Tax ID",
+    "invoice.email_details_heading": "Invoice summary",
+    "invoice.view_in_dashboard": "View invoice in your member dashboard.",
     "medical.category.clinical_nutrition": "Clinical & Medical Nutrition",
     "medical.category.rehabilitation": "Physical Therapy & Rehabilitation",
     "medical.service.cardiac_nutrition_counseling": "Cardiac Nutrition Counseling",
     "medical.service.athletic_performance_nutrition": "Athletic Performance Nutrition",
     "medical.service.test_therapy": "Test Therapy",
+    "medical.service.general_physician_consultation": "General Physician Consultation",
+    "medical.service.general_practitioner_consultation": "General Practitioner Consultation",
+    "medical.service.home_visit": "Home Visit",
+    "medical.service.clinic_visit": "Clinic Visit",
+    "medical.service.online_consultation": "Online Consultation",
+    "medical.service.blood_test": "Blood Test",
+    "medical.service.physiotherapy_session": "Physiotherapy Session",
     "email.calendar_invite": "A calendar invite (.ics) is attached — open it to add this appointment to your calendar.",
     "email.dashboard": "You can view and manage your appointment in your member dashboard.",
     "email.greeting": "Hello {{name}},",
@@ -86,11 +103,19 @@ const STRINGS: Bundle = {
     "email.gift_card.valid_until": "Valid until",
     "email.gift_card.cta": "Use this code at checkout when booking any service.",
     "auth.verify.subject": "Your GoldenLife verification code",
+    "auth.verify.heading": "Verify your email address",
+    "auth.verify.intro": "Use the verification code below to confirm your GoldenLife account.",
     "auth.verify.text": "Your verification code is: {{code}}. This code expires in {{minutes}} minutes.",
     "auth.reset.subject": "Reset your GoldenLife password",
+    "auth.reset.heading": "Password reset request",
+    "auth.reset.intro": "You requested a password reset. Use the code below to set a new password.",
     "auth.reset.text": "You requested a password reset. Use this code to reset your password: {{code}}. This code expires in {{minutes}} minutes.",
     "auth.verified.subject": "Your GoldenLife email is verified",
+    "auth.verified.heading": "Email verified",
+    "auth.verified.intro": "Congratulations! Your GoldenLife account is now fully verified and ready to use.",
     "auth.verified.text": "Congratulations! Your GoldenLife account is now fully verified.",
+    "auth.code_label": "Verification code",
+    "auth.expires_note": "This code expires in {{minutes}} minutes. If you did not request this, you can safely ignore this email.",
     "provider.appt.booked.subject": "New appointment booked — GoldenLife",
     "provider.appt.booked.heading": "New appointment booked",
     "provider.appt.booked.intro": "{{memberName}} booked an appointment with you.",
@@ -288,13 +313,47 @@ const STRINGS: Bundle = {
     "label.hide_price": "Hide price",
     "label.hide_duration": "Hide duration",
     "status.pending": "Pending",
+    "status.pending_payment": "Pending payment",
+    "status.confirmed": "Confirmed",
+    "status.approved": "Approved",
+    "status.in_progress": "In progress",
+    "status.rescheduled": "Rescheduled",
+    "status.cancelled": "Cancelled",
+    "status.canceled": "Cancelled",
+    "status.rejected": "Rejected",
+    "status.no_show": "No-show",
     "status.completed": "Completed",
     "status.paid": "Paid",
+    "status.unpaid": "Unpaid",
+    "status.due": "Due",
+    "status.overdue": "Overdue",
+    "status.failed": "Failed",
+    "status.active": "Active",
+    "status.expired": "Expired",
+    "status.void": "Void",
     "status.refunded": "Refunded",
+    "status.partially_refunded": "Partially refunded",
     "value.online_link": "Online (link will be shared)",
     "value.member_address_pending": "Member will provide address",
     "value.true": "Yes",
     "value.false": "No",
+    "label.base_price": "Base price",
+    "label.base_price_multi": "Base price ({{detail}})",
+    "label.package_price": "Package price",
+    "label.visit_type_fee": "Visit type fee",
+    "label.subtotal": "Subtotal",
+    "label.travel_fee": "Travel fee",
+    "label.surge": "Surge ({{factor}})",
+    "label.discount": "Discount",
+    "label.discount_code": "Discount ({{code}})",
+    "label.membership_tag": "{{label}} (membership)",
+    "label.tax": "Tax",
+    "label.payment_surcharge": "Payment surcharge",
+    "label.payment_discount": "Payment discount",
+    "actor.patient": "Member",
+    "actor.provider": "Provider",
+    "actor.admin": "Admin",
+    "actor.system": "System",
   },
   hu: {
     "footer.signature": "Köszönjük, hogy a GoldenLife-t választotta.",
@@ -355,11 +414,25 @@ const STRINGS: Bundle = {
     "invoice.platform_footer": "Egészségügyi foglalási platform",
     "invoice.healthcare_service": "Egészségügyi szolgáltatás",
     "invoice.provider_fallback": "Szolgáltató",
+    "invoice.default_tagline": "Minőségi egészségügyi ellátás.",
+    "invoice.default_payment_instructions": "Kérjük, a fenti fizetési határidőig egyenlítse ki a számlát.",
+    "invoice.default_footer_text": "Köszönjük, hogy a(z) {{companyName}} szolgáltatását választotta. A számlával kapcsolatos kérdések esetén írjon a(z) {{email}} címre.",
+    "invoice.default_terms_text": "Eltérő megállapodás hiányában a fizetési határidő a számla keltétől számított 7 nap.",
+    "invoice.tax_id": "Adószám",
+    "invoice.email_details_heading": "Számla összefoglaló",
+    "invoice.view_in_dashboard": "A számlát a tagi irányítópultján tekintheti meg.",
     "medical.category.clinical_nutrition": "Klinikai és orvosi táplálkozás",
     "medical.category.rehabilitation": "Gyógytorna és rehabilitáció",
     "medical.service.cardiac_nutrition_counseling": "Kardiológiai táplálkozási tanácsadás",
     "medical.service.athletic_performance_nutrition": "Sportteljesítményt támogató táplálkozás",
     "medical.service.test_therapy": "Tesztterápia",
+    "medical.service.general_physician_consultation": "Általános orvosi konzultáció",
+    "medical.service.general_practitioner_consultation": "Háziorvosi konzultáció",
+    "medical.service.home_visit": "Házi látogatás",
+    "medical.service.clinic_visit": "Rendelői vizit",
+    "medical.service.online_consultation": "Online konzultáció",
+    "medical.service.blood_test": "Vérvétel",
+    "medical.service.physiotherapy_session": "Gyógytorna alkalom",
     "email.calendar_invite": "A naptármeghívó (.ics) csatolva van — nyissa meg az időpont naptárhoz adásához.",
     "email.dashboard": "Időpontját a tagi irányítópulton tekintheti meg és kezelheti.",
     "email.greeting": "Kedves {{name}}!",
@@ -372,11 +445,19 @@ const STRINGS: Bundle = {
     "email.gift_card.valid_until": "Érvényes eddig",
     "email.gift_card.cta": "Foglaláskor használja ezt a kódot bármely szolgáltatásnál.",
     "auth.verify.subject": "GoldenLife megerősítési kód",
+    "auth.verify.heading": "E-mail-cím megerősítése",
+    "auth.verify.intro": "Használja az alábbi megerősítési kódot a GoldenLife-fiókja aktiválásához.",
     "auth.verify.text": "A megerősítési kódja: {{code}}. A kód {{minutes}} percig érvényes.",
     "auth.reset.subject": "GoldenLife jelszó visszaállítása",
+    "auth.reset.heading": "Jelszó-visszaállítási kérelem",
+    "auth.reset.intro": "Jelszó-visszaállítást kért. Új jelszó beállításához használja az alábbi kódot.",
     "auth.reset.text": "Jelszó-visszaállítást kért. Használja ezt a kódot: {{code}}. A kód {{minutes}} percig érvényes.",
     "auth.verified.subject": "GoldenLife e-mail-címe megerősítve",
+    "auth.verified.heading": "E-mail-cím megerősítve",
+    "auth.verified.intro": "Gratulálunk! GoldenLife-fiókja teljes mértékben megerősítve és használatra kész.",
     "auth.verified.text": "Gratulálunk! GoldenLife-fiókja teljesen megerősítve.",
+    "auth.code_label": "Megerősítési kód",
+    "auth.expires_note": "Ez a kód {{minutes}} percig érvényes. Ha nem Ön kérte, hagyja figyelmen kívül ezt az e-mailt.",
     "provider.appt.booked.subject": "Új időpontfoglalás — GoldenLife",
     "provider.appt.booked.heading": "Új időpontfoglalás",
     "provider.appt.booked.intro": "{{memberName}} időpontot foglalt Önnél.",
@@ -572,13 +653,47 @@ const STRINGS: Bundle = {
     "label.hide_price": "Ár elrejtése",
     "label.hide_duration": "Időtartam elrejtése",
     "status.pending": "Függőben",
+    "status.pending_payment": "Fizetésre vár",
+    "status.confirmed": "Megerősítve",
+    "status.approved": "Jóváhagyva",
+    "status.in_progress": "Folyamatban",
+    "status.rescheduled": "Átütemezve",
+    "status.cancelled": "Lemondva",
+    "status.canceled": "Lemondva",
+    "status.rejected": "Elutasítva",
+    "status.no_show": "Nem jelent meg",
     "status.completed": "Teljesítve",
     "status.paid": "Fizetve",
+    "status.unpaid": "Kifizetetlen",
+    "status.due": "Esedékes",
+    "status.overdue": "Lejárt",
+    "status.failed": "Sikertelen",
+    "status.active": "Aktív",
+    "status.expired": "Lejárt",
+    "status.void": "Érvénytelen",
     "status.refunded": "Visszatérítve",
+    "status.partially_refunded": "Részben visszatérítve",
     "value.online_link": "Online (a linket megosztjuk)",
     "value.member_address_pending": "A tag adja meg a címet",
     "value.true": "Igen",
     "value.false": "Nem",
+    "label.base_price": "Alapár",
+    "label.base_price_multi": "Alapár ({{detail}})",
+    "label.package_price": "Csomagár",
+    "label.visit_type_fee": "Vizittípus díja",
+    "label.subtotal": "Részösszeg",
+    "label.travel_fee": "Kiszállási díj",
+    "label.surge": "Csúcsidős felár ({{factor}})",
+    "label.discount": "Kedvezmény",
+    "label.discount_code": "Kedvezmény ({{code}})",
+    "label.membership_tag": "{{label}} (tagság)",
+    "label.tax": "Adó",
+    "label.payment_surcharge": "Fizetési felár",
+    "label.payment_discount": "Fizetési kedvezmény",
+    "actor.patient": "Tag",
+    "actor.provider": "Szolgáltató",
+    "actor.admin": "Adminisztrátor",
+    "actor.system": "Rendszer",
   },
   fa: {
     "footer.signature": "از انتخاب گلدن‌لایف سپاسگزاریم.",
@@ -639,11 +754,25 @@ const STRINGS: Bundle = {
     "invoice.platform_footer": "پلتفرم رزرو خدمات سلامت",
     "invoice.healthcare_service": "خدمات سلامت",
     "invoice.provider_fallback": "ارائه‌دهنده",
+    "invoice.default_tagline": "ارائه خدمات سلامت باکیفیت.",
+    "invoice.default_payment_instructions": "لطفاً پرداخت را تا تاریخ سررسید درج‌شده در بالا تکمیل کنید.",
+    "invoice.default_footer_text": "از انتخاب {{companyName}} سپاسگزاریم. برای پرسش‌های مربوط به این صورتحساب با {{email}} تماس بگیرید.",
+    "invoice.default_terms_text": "در صورت عدم توافق دیگر، مهلت پرداخت ۷ روز از تاریخ صدور صورتحساب است.",
+    "invoice.tax_id": "شناسه مالیاتی",
+    "invoice.email_details_heading": "خلاصه صورتحساب",
+    "invoice.view_in_dashboard": "می‌توانید صورتحساب خود را در داشبورد اعضا مشاهده کنید.",
     "medical.category.clinical_nutrition": "تغذیه بالینی و پزشکی",
     "medical.category.rehabilitation": "فیزیوتراپی و توان‌بخشی",
     "medical.service.cardiac_nutrition_counseling": "مشاوره تغذیه قلب",
     "medical.service.athletic_performance_nutrition": "تغذیه برای عملکرد ورزشی",
     "medical.service.test_therapy": "درمان آزمایشی",
+    "medical.service.general_physician_consultation": "مشاوره پزشک عمومی",
+    "medical.service.general_practitioner_consultation": "مشاوره پزشک عمومی",
+    "medical.service.home_visit": "ویزیت در منزل",
+    "medical.service.clinic_visit": "ویزیت در کلینیک",
+    "medical.service.online_consultation": "مشاوره آنلاین",
+    "medical.service.blood_test": "آزمایش خون",
+    "medical.service.physiotherapy_session": "جلسه فیزیوتراپی",
     "email.calendar_invite": "دعوت‌نامه تقویم (.ics) پیوست شده است — آن را برای افزودن این نوبت به تقویم باز کنید.",
     "email.dashboard": "می‌توانید نوبت خود را در داشبورد اعضا مشاهده و مدیریت کنید.",
     "email.greeting": "سلام {{name}}،",
@@ -655,12 +784,20 @@ const STRINGS: Bundle = {
     "email.gift_card.value": "ارزش",
     "email.gift_card.valid_until": "معتبر تا",
     "email.gift_card.cta": "هنگام رزرو هر خدمت، این کد را در پرداخت استفاده کنید.",
-    "auth.verify.subject": "کد تأیید GoldenLife",
+    "auth.verify.subject": "کد تأیید گلدن لایف",
+    "auth.verify.heading": "تأیید نشانی ایمیل",
+    "auth.verify.intro": "برای تأیید حساب گلدن لایف خود، از کد زیر استفاده کنید.",
     "auth.verify.text": "کد تأیید شما: {{code}} است. این کد {{minutes}} دقیقه اعتبار دارد.",
-    "auth.reset.subject": "بازنشانی رمز عبور GoldenLife",
+    "auth.reset.subject": "بازنشانی رمز عبور گلدن لایف",
+    "auth.reset.heading": "درخواست بازنشانی رمز عبور",
+    "auth.reset.intro": "شما درخواست بازنشانی رمز عبور داده‌اید. برای تنظیم رمز جدید از کد زیر استفاده کنید.",
     "auth.reset.text": "درخواست بازنشانی رمز عبور داده‌اید. برای بازنشانی از این کد استفاده کنید: {{code}}. این کد {{minutes}} دقیقه اعتبار دارد.",
-    "auth.verified.subject": "ایمیل GoldenLife شما تأیید شد",
+    "auth.verified.subject": "ایمیل گلدن لایف شما تأیید شد",
+    "auth.verified.heading": "ایمیل تأیید شد",
+    "auth.verified.intro": "تبریک! حساب گلدن لایف شما به‌طور کامل تأیید شد و آماده استفاده است.",
     "auth.verified.text": "تبریک! حساب GoldenLife شما به‌طور کامل تأیید شد.",
+    "auth.code_label": "کد تأیید",
+    "auth.expires_note": "این کد به مدت {{minutes}} دقیقه معتبر است. اگر شما این درخواست را ثبت نکرده‌اید، این ایمیل را نادیده بگیرید.",
     "provider.appt.booked.subject": "نوبت جدید رزرو شد — GoldenLife",
     "provider.appt.booked.heading": "نوبت جدید رزرو شد",
     "provider.appt.booked.intro": "{{memberName}} نزد شما نوبت رزرو کرده است.",
@@ -856,13 +993,47 @@ const STRINGS: Bundle = {
     "label.hide_price": "پنهان کردن قیمت",
     "label.hide_duration": "پنهان کردن مدت",
     "status.pending": "در انتظار",
+    "status.pending_payment": "در انتظار پرداخت",
+    "status.confirmed": "تأیید‌شده",
+    "status.approved": "تأیید‌شده",
+    "status.in_progress": "در حال انجام",
+    "status.rescheduled": "زمان‌بندی مجدد شده",
+    "status.cancelled": "لغو‌شده",
+    "status.canceled": "لغو‌شده",
+    "status.rejected": "رد‌شده",
+    "status.no_show": "عدم حضور",
     "status.completed": "تکمیل‌شده",
     "status.paid": "پرداخت‌شده",
+    "status.unpaid": "پرداخت‌نشده",
+    "status.due": "سررسید",
+    "status.overdue": "معوق",
+    "status.failed": "ناموفق",
+    "status.active": "فعال",
+    "status.expired": "منقضی‌شده",
+    "status.void": "باطل‌شده",
     "status.refunded": "بازپرداخت‌شده",
+    "status.partially_refunded": "بازپرداخت جزئی",
     "value.online_link": "آنلاین (لینک ارسال خواهد شد)",
     "value.member_address_pending": "عضو آدرس را ارائه خواهد کرد",
     "value.true": "بله",
     "value.false": "خیر",
+    "label.base_price": "قیمت پایه",
+    "label.base_price_multi": "قیمت پایه ({{detail}})",
+    "label.package_price": "قیمت بسته",
+    "label.visit_type_fee": "هزینه نوع ویزیت",
+    "label.subtotal": "جمع جزء",
+    "label.travel_fee": "هزینه ایاب و ذهاب",
+    "label.surge": "افزایش نرخ پیک ({{factor}})",
+    "label.discount": "تخفیف",
+    "label.discount_code": "تخفیف ({{code}})",
+    "label.membership_tag": "{{label}} (عضویت)",
+    "label.tax": "مالیات",
+    "label.payment_surcharge": "کارمزد روش پرداخت",
+    "label.payment_discount": "تخفیف روش پرداخت",
+    "actor.patient": "عضو",
+    "actor.provider": "ارائه‌دهنده",
+    "actor.admin": "مدیر",
+    "actor.system": "سیستم",
   },
 };
 
@@ -889,6 +1060,13 @@ const INVOICE_MEDICAL_TERM_KEYS: Record<string, string> = {
   "cardiac nutrition counseling": "medical.service.cardiac_nutrition_counseling",
   "athletic performance nutrition": "medical.service.athletic_performance_nutrition",
   "test therapy": "medical.service.test_therapy",
+  "general physician consultation": "medical.service.general_physician_consultation",
+  "general practitioner consultation": "medical.service.general_practitioner_consultation",
+  "home visit": "medical.service.home_visit",
+  "clinic visit": "medical.service.clinic_visit",
+  "online consultation": "medical.service.online_consultation",
+  "blood test": "medical.service.blood_test",
+  "physiotherapy session": "medical.service.physiotherapy_session",
 };
 
 export function localizeInvoiceMedicalTerm(
@@ -897,7 +1075,276 @@ export function localizeInvoiceMedicalTerm(
 ): string {
   const original = String(value ?? "").trim();
   if (!original) return "";
+  const targetLang = normalizeLang(lang);
+  const catalogMatch = localizeMedicalTermServer(original, targetLang);
+  if (catalogMatch !== original) return catalogMatch;
   const normalized = original.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, " ").trim();
   const key = INVOICE_MEDICAL_TERM_KEYS[normalized];
-  return key ? t(key, normalizeLang(lang)) : original;
+  return key ? t(key, targetLang) : original;
 }
+
+/**
+ * Format a date consistently for en / hu / fa.
+ * - Uses explicit Iranian (Solar Hijri) calendar (`fa-IR-u-ca-persian`) for `fa`.
+ * - Anchors bare `YYYY-MM-DD` strings at UTC noon and formats in UTC so dates
+ *   never shift off by one day due to server timezone offsets.
+ */
+export function formatLocalizedDate(
+  value: Date | string | number | null | undefined,
+  lang: Lang | string | null | undefined = "en",
+  options: Intl.DateTimeFormatOptions = { year: "numeric", month: "long", day: "numeric" },
+): string {
+  if (value == null || value === "") return "";
+  const targetLang = normalizeLang(lang);
+  const locale =
+    targetLang === "fa"
+      ? "fa-IR-u-ca-persian"
+      : targetLang === "hu"
+        ? "hu-HU"
+        : "en-US";
+  const raw = typeof value === "string" ? value.trim() : "";
+  const bareMatch = raw ? raw.match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+  const dateObj = bareMatch
+    ? new Date(Date.UTC(Number(bareMatch[1]), Number(bareMatch[2]) - 1, Number(bareMatch[3]), 12, 0, 0))
+    : value instanceof Date
+      ? value
+      : new Date(value);
+  if (Number.isNaN(dateObj.getTime())) return String(value);
+  const timeZone = bareMatch
+    ? "UTC"
+    : options.timeZone ?? (targetLang === "fa" ? "Asia/Tehran" : targetLang === "hu" ? "Europe/Budapest" : "UTC");
+  try {
+    return dateObj.toLocaleDateString(locale, { ...options, timeZone });
+  } catch {
+    return String(value);
+  }
+}
+
+const EXACT_EMAIL_LABEL_KEYS: Record<string, string> = {
+  date: "label.date",
+  time: "label.time",
+  provider: "label.provider",
+  service: "label.service",
+  "service name": "label.service",
+  amount: "label.amount",
+  status: "label.status",
+  method: "label.method",
+  package: "label.package",
+  plan: "label.plan",
+  "amount paid": "label.amount_paid",
+  renews: "label.renews",
+  "valid until": "label.valid_until",
+  "issue date": "label.issue_date",
+  "due date": "label.due_date",
+  sessions: "label.sessions",
+  "cancelled by": "label.cancelled_by",
+  refund: "label.refund",
+  invoice: "label.invoice",
+  "invoice no.": "label.invoice_number",
+  "reference #": "label.reference",
+  "visit type": "label.visit_type",
+  "visit address": "label.visit_address",
+  "clinic address": "label.clinic_address",
+  "member name": "label.member_name",
+  "member phone": "label.member_phone",
+  "member address": "label.member_address",
+  address: "label.address",
+  "payment method": "label.payment_method",
+  "payment status": "label.payment_status",
+  "provider gross earnings": "label.provider_gross",
+  "provider-side commission": "label.provider_commission",
+  "provider net earnings": "label.provider_net",
+  "base price": "label.base_price",
+  "package price": "label.package_price",
+  "platform fee": "invoice.platform_fee",
+  "visit type fee": "label.visit_type_fee",
+  "home visit fee": "label.home_visit_fee",
+  "clinic fee": "label.clinic_fee",
+  "telemedicine fee": "label.telemedicine_fee",
+  "online consultation fee": "label.telemedicine_fee",
+  "emergency fee": "label.emergency_fee",
+  "travel fee": "label.travel_fee",
+  "payment surcharge": "label.payment_surcharge",
+  "payment discount": "label.payment_discount",
+  subtotal: "label.subtotal",
+  "total amount": "label.total_amount",
+  "total": "label.total_amount",
+  "promo discount": "invoice.promo_discount",
+  "membership discount": "invoice.member_discount",
+  "member discount": "invoice.member_discount",
+  "wallet credits": "invoice.wallet_credits",
+  "service tax": "label.service_tax",
+  "platform tax": "label.platform_tax",
+  "total tax": "invoice.total_tax",
+  tax: "label.tax",
+  discount: "label.discount",
+  duration: "label.duration",
+  price: "label.price",
+  reason: "label.reason",
+  category: "label.category",
+  "sub-category": "label.subcategory",
+  subcategory: "label.subcategory",
+  specialization: "label.specialization",
+  "display title": "label.display_title",
+  name: "label.name",
+  description: "label.description",
+  "first name": "label.first_name",
+  "last name": "label.last_name",
+  phone: "label.phone",
+  email: "label.email",
+  city: "label.city",
+  country: "label.country",
+  "clinic name": "label.clinic_name",
+  bio: "label.bio",
+  timezone: "label.timezone",
+  currency: "label.currency",
+  "sub service id": "label.subservice_id",
+  "deposit amount": "label.deposit_amount",
+  "enable deposit": "label.enable_deposit",
+  "location mode": "label.location_mode",
+  "buffer before": "label.buffer_before",
+  "buffer after": "label.buffer_after",
+  "availability hours": "label.availability_hours",
+  "time slot length": "label.time_slot_length",
+  "hide price": "label.hide_price",
+  "hide duration": "label.hide_duration",
+};
+
+export function localizeEmailDetailLabel(
+  label: string,
+  labelKey: string | undefined,
+  lang: Lang | string | null | undefined,
+): string {
+  const targetLang = normalizeLang(lang);
+  if (labelKey) return t(labelKey, targetLang);
+  const raw = String(label ?? "").trim();
+  if (!raw) return "";
+
+  const requested = raw.match(/^Requested\s+(.+)$/i);
+  if (requested) {
+    return `${t("label.requested", targetLang)} ${localizeEmailDetailLabel(requested[1], undefined, targetLang)}`;
+  }
+
+  const normalized = raw.toLowerCase().replace(/\s+/g, " ");
+  if (EXACT_EMAIL_LABEL_KEYS[normalized]) {
+    return t(EXACT_EMAIL_LABEL_KEYS[normalized], targetLang);
+  }
+
+  const serviceTax = raw.match(/^service tax\s*\((.+?)\)$/i);
+  if (serviceTax) {
+    const rate = serviceTax[1].replace(/\s*[%٪]\s*$/g, "").trim();
+    return t("invoice.service_tax", targetLang, { rate });
+  }
+  const platformTax = raw.match(/^platform tax\s*\((.+?)\)$/i);
+  if (platformTax) {
+    const rate = platformTax[1].replace(/\s*[%٪]\s*$/g, "").trim();
+    return t("invoice.platform_tax", targetLang, { rate });
+  }
+  const baseMulti = raw.match(/^base\s*\((.+?)\)$/i);
+  if (baseMulti) {
+    return t("label.base_price_multi", targetLang, { detail: baseMulti[1].trim() });
+  }
+  const surge = raw.match(/^surge\s*\((.+?)\)$/i);
+  if (surge) {
+    return t("label.surge", targetLang, { factor: surge[1].trim() });
+  }
+  const promo = raw.match(/^promo\s*\((.+?)\)$/i);
+  if (promo) {
+    return `${t("invoice.promo_discount", targetLang)} (${promo[1].trim()})`;
+  }
+  const discount = raw.match(/^discount\s*\((.+?)\)$/i);
+  if (discount) {
+    return t("label.discount_code", targetLang, { code: discount[1].trim() });
+  }
+  const membership = raw.match(/^(.+?)\s*\(membership\)$/i);
+  if (membership) {
+    return t("label.membership_tag", targetLang, { label: membership[1].trim() });
+  }
+
+  return raw;
+}
+
+export function localizeEmailDetailValue(
+  label: string,
+  value: string,
+  labelKey: string | undefined,
+  lang: Lang | string | null | undefined,
+): string {
+  const targetLang = normalizeLang(lang);
+  const raw = String(value ?? "");
+  const normalizedLabel = String(label ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  const key = labelKey || EXACT_EMAIL_LABEL_KEYS[normalizedLabel] || "";
+  const normalized = raw.toLowerCase().replace(/[_-]+/g, " ").trim();
+
+  if (key === "label.visit_type" || key === "label.location_mode") {
+    if (normalized.includes("home")) return t("label.home_visit", targetLang);
+    if (normalized.includes("clinic")) return t("label.clinic_visit", targetLang);
+    if (normalized.includes("online") || normalized.includes("telemedicine")) {
+      return t("label.online_consultation", targetLang);
+    }
+  }
+  if (key === "label.payment_method" || key === "label.method") {
+    const methodKey = `method.${normalized.replace(/\s+/g, "_")}`;
+    const tr = t(methodKey, targetLang);
+    return tr !== methodKey ? tr : raw;
+  }
+  if (key === "label.payment_status" || key === "label.status") {
+    const statusKey = `status.${normalized.replace(/\s+/g, "_")}`;
+    const tr = t(statusKey, targetLang);
+    return tr !== statusKey ? tr : raw;
+  }
+  if (key === "label.cancelled_by") {
+    const actorKey = `actor.${normalized.replace(/\s+/g, "_")}`;
+    const tr = t(actorKey, targetLang);
+    return tr !== actorKey ? tr : raw;
+  }
+  if (
+    key === "label.date" ||
+    key === "label.issue_date" ||
+    key === "label.due_date" ||
+    key === "label.renews" ||
+    key === "label.valid_until" ||
+    key === "email.gift_card.valid_until"
+  ) {
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw.trim())) {
+      return formatLocalizedDate(raw.trim(), targetLang);
+    }
+    return raw;
+  }
+  if (key === "label.provider" || key === "label.member_name" || key === "label.name" || key === "label.clinic_name") {
+    return localizeDisplayName(raw, targetLang);
+  }
+  if (
+    key === "label.service" ||
+    key === "label.category" ||
+    key === "label.subcategory" ||
+    key === "label.specialization" ||
+    key === "label.display_title"
+  ) {
+    const term = localizeMedicalTermServer(raw, targetLang);
+    if (term !== raw) return term;
+    const invoiceTerm = localizeInvoiceMedicalTerm(raw, targetLang);
+    if (invoiceTerm !== raw) return invoiceTerm;
+    return targetLang === "fa" ? localizeDisplayName(raw, targetLang) : raw;
+  }
+  if (
+    key === "label.clinic_address" ||
+    key === "label.visit_address" ||
+    key === "label.member_address" ||
+    key === "label.address" ||
+    key === "label.city" ||
+    key === "label.country"
+  ) {
+    return localizePlace(raw, targetLang);
+  }
+  if (normalized === "true" || normalized === "false") {
+    return t(`value.${normalized}`, targetLang);
+  }
+  if (/^\d+\s+min(?:ute)?s?$/i.test(raw)) {
+    return t("label.minutes", targetLang, { count: raw.match(/^\d+/)?.[0] });
+  }
+  if (raw === "Online (link will be shared)") return t("value.online_link", targetLang);
+  if (raw === "Member will provide address") return t("value.member_address_pending", targetLang);
+  return raw;
+}
+

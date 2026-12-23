@@ -67,6 +67,7 @@ import { SavedAddressesPicker, type SavedAddress } from "@/components/location/S
 import { WalletTopUpModal } from "@/components/patient/WalletTopUpModal";
 import { useToast } from "@/hooks/use-toast";
 import { QK } from "@/lib/query-keys";
+import { localizeMedicalTerm } from "@/lib/medical-localization";
 
 /* ── Types ───────────────────────────────────────────────────────── */
 export interface BookingCanvasSlot {
@@ -230,27 +231,45 @@ function localizeBookingLine(label: string, t: BookingTranslate): string {
   const normalized = trimmed.toLowerCase();
   const exact: Record<string, [string, string]> = {
     "base price": ["patient_sweep.booking_base_price", "Base price"],
+    "package price": ["patient_sweep.booking_package_price", "Package price"],
     "platform fee": ["patient_sweep.booking_platform_fee", "Platform fee"],
     "service tax": ["patient_sweep.booking_service_tax_label", "Service tax"],
     "platform tax": ["patient_sweep.booking_platform_tax_label", "Platform tax"],
     "total tax": ["patient_sweep.booking_total_tax", "Total tax"],
+    tax: ["patient_sweep.booking_total_tax", "Tax"],
+    subtotal: ["patient_sweep.booking_subtotal", "Subtotal"],
     "member discount": ["patient_sweep.booking_member_discount", "Member discount"],
     "promo discount": ["patient_sweep.booking_promo_discount", "Promo discount"],
+    discount: ["patient_sweep.booking_discount", "Discount"],
     "visit type fee": ["patient_sweep.booking_visit_type_fee", "Visit type fee"],
     "clinic fee": ["patient_sweep.booking_clinic_fee", "Clinic fee"],
     "home visit fee": ["patient_sweep.booking_home_visit_fee", "Home visit fee"],
     "telemedicine fee": ["patient_sweep.booking_telemedicine_fee", "Telemedicine fee"],
+    "emergency fee": ["patient_sweep.booking_emergency_fee", "Emergency fee"],
+    "travel fee": ["patient_sweep.booking_travel_fee", "Travel fee"],
+    "payment surcharge": ["patient_sweep.booking_payment_surcharge", "Payment surcharge"],
+    "payment discount": ["patient_sweep.booking_payment_discount", "Payment discount"],
   };
   if (exact[normalized]) {
     const [key, fallback] = exact[normalized];
     return String(t(key, fallback));
   }
   const serviceTax = trimmed.match(/^service tax\s*\((.+)\)$/i);
-  if (serviceTax) return String(t("patient_sweep.booking_service_tax", "Service tax ({{rate}}%)", { rate: serviceTax[1] }));
+  if (serviceTax) {
+    const cleanRate = serviceTax[1].replace(/\s*[%٪]\s*$/g, "").trim();
+    return String(t("patient_sweep.booking_service_tax", "Service tax ({{rate}}%)", { rate: cleanRate }));
+  }
   const platformTax = trimmed.match(/^platform tax\s*\((.+)\)$/i);
-  if (platformTax) return String(t("patient_sweep.booking_platform_tax", "Platform tax ({{rate}}%)", { rate: platformTax[1] }));
+  if (platformTax) {
+    const cleanRate = platformTax[1].replace(/\s*[%٪]\s*$/g, "").trim();
+    return String(t("patient_sweep.booking_platform_tax", "Platform tax ({{rate}}%)", { rate: cleanRate }));
+  }
   const promo = trimmed.match(/^promo\s*\((.+)\)$/i);
   if (promo) return `${t("patient_sweep.booking_promo_discount", "Promo discount")} (${promo[1]})`;
+  const discount = trimmed.match(/^discount\s*\((.+)\)$/i);
+  if (discount) return `${t("patient_sweep.booking_discount", "Discount")} (${discount[1]})`;
+  const baseMulti = trimmed.match(/^base\s*\((.+)\)$/i);
+  if (baseMulti) return `${t("patient_sweep.booking_base_price", "Base price")} (${baseMulti[1]})`;
   return trimmed;
 }
 
@@ -312,10 +331,11 @@ export function BookingCanvas({
   serviceLocationMode,
 }: Props) {
   const { t } = useTranslation();
-  const { format: formatPrice, convert: convertToLocal } = useCurrency();
-  // PRICE-DRIFT-FIX: when breakdown carries a non-USD bookingCurrency, all amounts
-  // (base, fees, total) are already in that native currency — use formatInCurrency
-  // to display them directly without an exchange-rate multiplication.
+  const localize = (value: unknown) => localizeMedicalTerm(value, t);
+  const { format: formatPrice, formatConverted, convert: convertToLocal } = useCurrency();
+  // PRICE-DRIFT-FIX: breakdown amounts are denominated in bookingCurrency when
+  // non-USD; formatConverted converts from that native currency into the user's
+  // preferred display currency without double-multiplying by exchange rates.
   const isNativePricing = !!(breakdown?.bookingCurrency && breakdown.bookingCurrency !== "USD");
   const nativeCurrency = breakdown?.bookingCurrency ?? breakdown?.currency ?? currency;
 
@@ -692,7 +712,7 @@ export function BookingCanvas({
         <div className="min-w-0">
           <p className="text-sm font-semibold truncate">{provider?.displayName ?? "—"}</p>
           {provider?.specialization && (
-            <p className="text-xs text-muted-foreground truncate">{provider.specialization}</p>
+            <p className="text-xs text-muted-foreground truncate">{localize(provider.specialization)}</p>
           )}
         </div>
       </div>
@@ -901,14 +921,14 @@ export function BookingCanvas({
               key={vt}
               onClick={() => { setValues(v => ({ ...v, visitType: vt })); onVisitTypeChange?.(vt); }}
               className={cn(
-                "rounded-lg border py-2 px-3 text-xs font-medium capitalize transition-all",
+                "rounded-lg border py-2 px-3 text-xs font-medium transition-all",
                 values.visitType === vt
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border text-muted-foreground hover:border-primary/50",
               )}
               data-testid={`btn-visit-type-${vt}`}
             >
-              {vt}
+              {localizeBookingEnum(vt, t)}
             </button>
           ))}
         </div>
@@ -1354,8 +1374,8 @@ export function BookingCanvas({
     // Wallet balance is always in USD — always use formatPrice (USD→local) for it.
     const fmt = (n: number) =>
       isNativePricing
-        ? formatInCurrency(n, nativeCurrency)
-        : (formatPrice ? formatPrice(n) : formatInCurrency(n, nativeCurrency || currency));
+        ? formatConverted(n, nativeCurrency)
+        : (formatPrice ? formatPrice(n) : formatConverted(n, nativeCurrency || currency));
     const quoteLines = Array.isArray(breakdown?.lines)
       ? breakdown.lines.filter(line => line?.label?.trim())
       : [];
@@ -1834,7 +1854,7 @@ export function BookingCanvas({
             disabled={isSubmitting}
             data-testid="btn-booking-back"
           >
-            <ChevronLeft className="h-4 w-4 mr-1" />
+            <ChevronLeft className="h-4 w-4 me-1 rtl:rotate-180" />
             {step === 0
               ? t("patient_sweep.booking_cancel", "Cancel")
               : t("patient_sweep.booking_back", "Back")}
@@ -1848,7 +1868,7 @@ export function BookingCanvas({
               data-testid="btn-booking-next"
             >
               {t("patient_sweep.booking_continue", "Continue")}
-              <ChevronRight className="h-4 w-4 ml-1" />
+              <ChevronRight className="h-4 w-4 ms-1 rtl:rotate-180" />
             </Button>
           ) : (
             <Button

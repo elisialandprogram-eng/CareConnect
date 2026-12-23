@@ -2,6 +2,7 @@ import { formatDate } from "@/lib/datetime";
 import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { localizeMedicalTerm } from "@/lib/medical-localization";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useCurrency } from "@/lib/currency";
@@ -185,7 +186,7 @@ function PractitionerFormDialog({
                 id="pf-name"
                 value={form.name}
                 onChange={(e) => f("name", e.target.value)}
-                placeholder="Dr. Kovács Béla"
+                placeholder={t("practitioner.ph_name", { defaultValue: "Dr. Kovács Béla" })}
                 data-testid="input-practitioner-name"
               />
             </div>
@@ -195,7 +196,7 @@ function PractitionerFormDialog({
                 id="pf-title"
                 value={form.title}
                 onChange={(e) => f("title", e.target.value)}
-                placeholder="MD, PhD, PT..."
+                placeholder={t("practitioner.ph_title", { defaultValue: "MD, PhD, PT..." })}
                 data-testid="input-practitioner-title"
               />
             </div>
@@ -208,7 +209,7 @@ function PractitionerFormDialog({
                 id="pf-spec"
                 value={form.specialization}
                 onChange={(e) => f("specialization", e.target.value)}
-                placeholder="Sports physiotherapy"
+                placeholder={t("practitioner.ph_spec", { defaultValue: "Sports physiotherapy" })}
                 data-testid="input-practitioner-spec"
               />
             </div>
@@ -232,7 +233,7 @@ function PractitionerFormDialog({
               id="pf-langs"
               value={form.languages}
               onChange={(e) => f("languages", e.target.value)}
-              placeholder="Hungarian, English"
+              placeholder={t("practitioner.ph_langs", { defaultValue: "Hungarian, English" })}
               data-testid="input-practitioner-languages"
             />
           </div>
@@ -374,7 +375,7 @@ function AssignmentRow({
   onToggle: (id: string, isActive: boolean) => void;
   onFeeChange: (id: string, fee: string) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { format: fmtMoney } = useCurrency();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(assignment.fee);
@@ -384,7 +385,7 @@ function AssignmentRow({
       className="flex items-center gap-2 text-sm p-2 rounded-lg border bg-background"
       data-testid={`row-assignment-${assignment.id}`}
     >
-      <span className="flex-1 font-medium truncate">{assignment.service?.name ?? assignment.serviceId}</span>
+      <span className="flex-1 font-medium truncate">{assignment.service?.name ? localizeMedicalTerm(assignment.service.name, t, i18n.language) : assignment.serviceId}</span>
 
       {editing ? (
         <div className="flex items-center gap-1">
@@ -563,7 +564,7 @@ function PractitionerCard({
             <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
               <Stethoscope className="h-3 w-3" />
               {practitioner.specialization}
-              {yrsExp > 0 && <span>· {yrsExp} yr{yrsExp !== 1 ? "s" : ""}</span>}
+              {yrsExp > 0 && <span>· {yrsExp === 1 ? t("practitioner.yr_short", { count: yrsExp, defaultValue: "{{count}} yr" }) : t("practitioner.yrs_short", { count: yrsExp, defaultValue: "{{count}} yrs" })}</span>}
             </p>
           )}
           {langs.length > 0 && (

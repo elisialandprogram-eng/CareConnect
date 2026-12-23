@@ -1,12 +1,26 @@
 import type { TFunction } from "i18next";
+import i18nInstance from "@/lib/i18n";
+import {
+  MEDICAL_CATEGORY_FA,
+  MEDICAL_DESCRIPTION_FA,
+  MEDICAL_SERVICES_FA,
+  MEDICAL_SPECIALIZATION_FA,
+  MEDICAL_SUBCATEGORY_FA,
+  MEDICAL_TITLE_FA,
+} from "@/i18n/medical-catalog-data";
+import { lookupSharedMedicalTerm } from "@shared/medical-catalog";
+import { localizePersonName } from "@shared/display-localization";
 
 const CATEGORY_KEYS: Record<string, string> = {
   physician: "physician",
   medical_doctors_specialists: "physician",
+  medical_doctors_and_specialists: "physician",
   mental_health: "mental_health",
   mental_health_behavioral_professionals: "mental_health",
+  mental_health_and_behavioral_professionals: "mental_health",
   nutrition: "nutrition",
   nutrition_dietetics_metabolic_wellness: "nutrition",
+  nutrition_dietetics_and_metabolic_wellness: "nutrition",
   clinical_and_medical_nutrition: "clinical_nutrition",
   rehabilitation: "rehabilitation",
   physical_therapy_rehabilitation: "rehabilitation",
@@ -15,131 +29,180 @@ const CATEGORY_KEYS: Record<string, string> = {
   dental_care_professionals: "dental",
   alternative_medicine: "alternative_medicine",
   alternative_holistic_integrative_medicine: "alternative_medicine",
+  alternative_holistic_and_integrative_medicine: "alternative_medicine",
   nursing: "nursing",
   maternal_nursing_allied_health_support: "nursing",
+  maternal_nursing_and_allied_health_support: "nursing",
 };
-
-const SERVICE_KEYS = new Set([
-  "cardiovascular_pulmonary",
-  "clinical_electrophysiology",
-  "geriatric_physiotherapy",
-  "neurological_rehabilitation",
-  "oncology_rehabilitation",
-  "orthopedic_physiotherapy",
-  "pediatric_physiotherapy",
-  "sports_physical_therapy",
-  "womens_health",
-  "wound_management",
-  "amputee_rehabilitation",
-  "hand_therapy",
-  "vestibular_rehabilitation",
-  "aquatic_therapy",
-  "critical_care_pt",
-  "osteoporosis_management",
-  "cardiac_nutrition_counseling",
-  "athletic_performance_nutrition",
-  "test_therapy",
-  "family_medicine",
-  "internal_medicine",
-  "pediatrics",
-  "cardiology",
-  "gastroenterology",
-  "pulmonology",
-  "endocrinology",
-  "nephrology",
-  "rheumatology",
-  "infectious_disease",
-  "medical_oncology",
-  "general_surgery",
-  "orthopedic_surgery",
-  "neurosurgery",
-  "plastic_reconstructive_surgery",
-  "cardiothoracic_surgery",
-  "urology",
-  "obstetrics_gynecology",
-  "dermatology",
-  "neurology",
-  "psychiatry",
-  "ophthalmology",
-  "otolaryngology_ent",
-  "emergency_medicine",
-  "radiology",
-  "family_nurse_practitioner",
-  "psychiatric_mental_health_np",
-  "certified_nurse_midwife",
-  "nurse_anesthetist_crna",
-  "critical_care_icu_nursing",
-  "emergency_trauma_nursing",
-  "surgical_perioperative_nursing",
-  "pediatric_nursing",
-  "neonatal_intensive_care_nicu",
-  "geriatric_nursing",
-  "oncology_nursing",
-  "dialysis_nephrology_nursing",
-  "wound_ostomy_nursing",
-  "hospice_palliative_care",
-  "home_health_nursing",
-  "rehabilitation_nursing",
-  "school_nursing",
-  "occupational_health_nursing",
-]);
 
 const SERVICE_ALIASES: Record<string, string> = {
   women_s_health: "womens_health",
+  women_s_preventive_health_screening: "womens_preventive_health_screening",
+  preventive_men_s_health_screening: "preventive_mens_health_screening",
+  parkinson_s_rehabilitation: "parkinsons_rehabilitation",
   plastic_and_reconstructive_surgery: "plastic_reconstructive_surgery",
 };
-
-const PROFESSION_KEYS = new Set([
-  "physiotherapist",
-  "physical_therapist",
-  "physiotherapy",
-  "physical_therapy",
-  "occupational_therapist",
-  "occupational_therapy",
-  "psychologist",
-  "psychiatrist",
-  "counselor",
-  "counsellor",
-  "therapist",
-  "mental_health_therapist",
-  "nutritionist",
-  "dietitian",
-  "dentist",
-  "dental_hygienist",
-  "nurse",
-  "midwife",
-  "physician",
-  "doctor",
-  "surgeon",
-  "speech_therapist",
-  "chiropractor",
-  "acupuncturist",
-]);
 
 function normalizeMedicalLabel(value: unknown): string {
   return String(value ?? "")
     .trim()
     .toLowerCase()
+    .replace(/[’']/g, "_")
     .replace(/&/g, "and")
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
 }
 
+function getActiveLang(t?: TFunction): string {
+  const fromInstance = (i18nInstance as any)?.language || (i18nInstance as any)?.resolvedLanguage || "";
+  if (fromInstance) return String(fromInstance).split("-")[0].toLowerCase();
+  const maybeI18n = (t as any)?.i18n?.language;
+  if (maybeI18n) return String(maybeI18n).split("-")[0].toLowerCase();
+  return "en";
+}
+
+function translateFromI18nOrFa(normalized: string, fallback: string, t: TFunction, isFa: boolean): string | null {
+  const alias = SERVICE_ALIASES[normalized] ?? normalized;
+  const catKey = CATEGORY_KEYS[normalized];
+
+  if (isFa) {
+    if (MEDICAL_CATEGORY_FA[normalized]) return MEDICAL_CATEGORY_FA[normalized];
+    if (catKey && MEDICAL_CATEGORY_FA[catKey]) return MEDICAL_CATEGORY_FA[catKey];
+    if (MEDICAL_SERVICES_FA[normalized]) return MEDICAL_SERVICES_FA[normalized];
+    if (MEDICAL_SERVICES_FA[alias]) return MEDICAL_SERVICES_FA[alias];
+    if (MEDICAL_TITLE_FA[normalized]) return MEDICAL_TITLE_FA[normalized];
+    if (MEDICAL_SPECIALIZATION_FA[normalized]) return MEDICAL_SPECIALIZATION_FA[normalized];
+    if (MEDICAL_SUBCATEGORY_FA[normalized]) return MEDICAL_SUBCATEGORY_FA[normalized];
+    if (MEDICAL_DESCRIPTION_FA[normalized]) return MEDICAL_DESCRIPTION_FA[normalized];
+  }
+
+  if (catKey) {
+    const key = `medical_catalog.categories.${catKey}`;
+    const res = t(key, { defaultValue: "" });
+    if (res && res !== key) return res;
+  }
+
+  const namespaces = ["services", "professions", "titles", "subcategories", "specializations"] as const;
+  for (const ns of namespaces) {
+    const candidate = ns === "services" ? alias : normalized;
+    const key = `medical_catalog.${ns}.${candidate}`;
+    const res = t(key, { defaultValue: "" });
+    if (res && res !== key) return res;
+  }
+
+  const lang = getActiveLang(t);
+  const sharedMatch = lookupSharedMedicalTerm(fallback, lang);
+  if (sharedMatch && (lang === "en" || sharedMatch !== fallback)) return sharedMatch;
+
+  return null;
+}
+
+/**
+ * Translate common English service/category terms, provider display titles,
+ * subcategories, specializations, and descriptions into the active locale.
+ */
 export function localizeMedicalTerm(value: unknown, t: TFunction): string {
   const fallback = String(value ?? "").trim();
   if (!fallback) return fallback;
 
+  const isFa = getActiveLang(t) === "fa";
   const normalized = normalizeMedicalLabel(fallback);
-  const categoryKey = CATEGORY_KEYS[normalized];
-  if (categoryKey) {
-    return t(`medical_catalog.categories.${categoryKey}`, { defaultValue: fallback });
+
+  const direct = translateFromI18nOrFa(normalized, fallback, t, isFa);
+  if (direct) return direct;
+
+  // Try stripping trailing parenthetical note, e.g. "Cardiologist (Heart specialist)"
+  const withoutParens = fallback.replace(/\s*\([^)]*\)\s*/g, " ").trim();
+  if (withoutParens && withoutParens !== fallback) {
+    const normNoParens = normalizeMedicalLabel(withoutParens);
+    const match = translateFromI18nOrFa(normNoParens, fallback, t, isFa);
+    if (match) return match;
   }
-  const serviceKey = SERVICE_ALIASES[normalized] ?? normalized;
-  if (SERVICE_KEYS.has(serviceKey)) {
-    return t(`medical_catalog.services.${serviceKey}`, { defaultValue: fallback });
+
+  // Try translating compound strings separated by " · " or " / "
+  for (const sep of [" · ", " / "]) {
+    if (fallback.includes(sep)) {
+      const parts = fallback.split(sep).map((p) => p.trim()).filter(Boolean);
+      const translated = parts.map((part) => {
+        const partNorm = normalizeMedicalLabel(part);
+        return translateFromI18nOrFa(partNorm, part, t, isFa) ?? part;
+      });
+      if (translated.some((val, i) => val !== parts[i])) {
+        return translated.join(sep);
+      }
+    }
   }
-  if (PROFESSION_KEYS.has(normalized)) {
-    return t(`medical_catalog.professions.${normalized}`, { defaultValue: fallback });
+
+  // Translate Persian fallback descriptions & doctor titles using known keywords if phrase-level lookup missed
+  if (isFa) {
+    const lower = fallback.toLowerCase();
+    const prefixes: Array<[string, string]> = [
+      ["consultation for ", "مشاوره برای "],
+      ["assessment for ", "ارزیابی برای "],
+      ["screening for ", "غربالگری برای "],
+      ["therapy for ", "درمان برای "],
+      ["treatment for ", "درمان برای "],
+      ["evaluation for ", "ارزیابی برای "],
+      ["management of ", "مدیریت "],
+      ["initial ", "اولیه "],
+      ["comprehensive ", "جامع "],
+      ["general ", "عمومی "],
+      ["emergency ", "اورژانسی "],
+      ["urgent ", "فوری "],
+      ["online ", "آنلاین "],
+      ["virtual ", "آنلاین "],
+      ["home ", "در منزل "],
+      ["clinic ", "کلینیکی "],
+    ];
+    for (const [pfx, faPfx] of prefixes) {
+      if (lower.startsWith(pfx)) {
+        const rest = fallback.slice(pfx.length).trim();
+        const restFa = localizeMedicalTerm(rest, t);
+        if (restFa !== rest) return `${faPfx}${restFa}`;
+      }
+    }
+    const suffixes: Array<[string, string]> = [
+      [" consultation", "مشاوره "],
+      [" assessment", "ارزیابی "],
+      [" evaluation", "ارزیابی "],
+      [" examination", "معاینه "],
+      [" exam", "معاینه "],
+      [" screening", "غربالگری "],
+      [" management", "مدیریت "],
+      [" treatment", "درمان "],
+      [" therapy", "درمان "],
+      [" rehabilitation", "توان‌بخشی "],
+      [" rehab", "توان‌بخشی "],
+      [" counseling", "مشاوره "],
+      [" counselling", "مشاوره "],
+      [" session", "جلسه "],
+      [" visit", "ویزیت "],
+      [" checkup", "معاینه "],
+      [" check-up", "معاینه "],
+      [" check up", "معاینه "],
+      [" review", "بررسی "],
+      [" test", "آزمایش "],
+      [" scan", "اسکن "],
+      [" plan", "برنامه "],
+      [" package", "بسته "],
+      [" care", "مراقبت "],
+      [" follow-up", "پیگیری "],
+      [" follow up", "پیگیری "],
+    ];
+    for (const [sfx, faSfx] of suffixes) {
+      if (lower.endsWith(sfx)) {
+        const topic = fallback.slice(0, -sfx.length).trim();
+        const topicFa = localizeMedicalTerm(topic, t);
+        if (topicFa !== topic) return `${faSfx}${topicFa}`;
+      }
+    }
+    // Fall back to shared doctor title / honorific / clinic / transliteration helper
+    // so Persian UI never leaves English doctor titles or medical role words raw.
+    const localizedFallback = localizePersonName(fallback, "fa");
+    if (localizedFallback && localizedFallback !== fallback) {
+      return localizedFallback;
+    }
   }
+
   return fallback;
 }

@@ -13,7 +13,7 @@ import type { AppointmentWithDetails } from "@shared/schema";
 import { AppointmentActionDialog, type AppointmentAction } from "@/components/appointment/AppointmentActionDialog";
 import { AvatarSM } from "@/components/ui/provider-image";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { reportPaymentMethodLabel } from "@/lib/report-localization";
+import { reportPaymentMethodLabel, reportStatusLabel, reportVisitTypeLabel } from "@/lib/report-localization";
 import { AppointmentTimeContext } from "@/components/appointment/AppointmentTimeContext";
 import { AppointmentTimeline } from "@/components/appointment/AppointmentTimeline";
 import { SmartEmptyState } from "@/components/appointment/SmartEmptyState";
@@ -35,6 +35,8 @@ import {
   CalendarIcon, ChevronLeft, ChevronRight, Stethoscope,
 } from "lucide-react";
 import { ClinicalWorkspacePanel } from "@/components/provider/ClinicalWorkspacePanel";
+import { localizePersonName, localizePlace } from "@shared/display-localization";
+import { localizeMedicalTerm } from "@/lib/medical-localization";
 
 function AppointmentsListSkeleton() {
   return (
@@ -68,6 +70,7 @@ function CopyApptNumber({ apptNumber, apptId }: { apptNumber: string; apptId: st
 
 export function ProviderAppointmentsTabs({ providerData, highlightApptId, activeTab }: { providerData: any; highlightApptId?: string | null; activeTab?: string }) {
   const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const { toast } = useToast();
   const { format: fmtMoney } = useCurrency();
   const { user } = useAuth();
@@ -214,7 +217,9 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
     onSuccess: (data: any, appointmentId) => {
       queryClient.invalidateQueries({ queryKey: ["/api/appointments/provider"] });
       toast({ title: t("provider_dashboard.invoice_ready_title", "Invoice ready"), description: t("provider_dashboard.invoice_ready_desc", "The invoice has been generated.") });
-      const url = data?.invoice?.id ? `/api/invoices/${data.invoice.id}/download` : `/api/invoices/by-appointment/${appointmentId}/download`;
+      const url = data?.invoice?.id
+        ? `/api/invoices/${data.invoice.id}/download?lang=${encodeURIComponent(activeLng)}`
+        : `/api/invoices/by-appointment/${appointmentId}/download?lang=${encodeURIComponent(activeLng)}`;
       window.open(url, "_blank", "noopener");
     },
     onError: (e: any) => {
@@ -293,23 +298,37 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
 
   const exportAppointmentsCSV = (list: AppointmentWithDetails[]) => {
     const headers = [
-      "id", "date", "startTime", "endTime", "client", "service", "visitType", "status",
-      "providerGrossEarnings", "providerCommission", "providerNetEarnings",
-      "paymentStatus", "paymentMethod",
+      t("provider_dashboard.csv_id", "ID"),
+      t("provider_dashboard.date", "Date"),
+      t("provider_dashboard.csv_start_time", "Start Time"),
+      t("provider_dashboard.csv_end_time", "End Time"),
+      t("provider_dashboard.patient_label", "Member"),
+      t("provider_dashboard.service", "Service"),
+      t("provider_dashboard.visit_type", "Visit Type"),
+      t("provider_dashboard.status", "Status"),
+      t("provider_dashboard.csv_gross_earnings", "Provider Gross Earnings"),
+      t("provider_dashboard.csv_commission", "Provider Commission"),
+      t("provider_dashboard.csv_net_earnings", "Provider Net Earnings"),
+      t("provider_dashboard.payment_status", "Payment Status"),
+      t("provider_dashboard.payment_method", "Payment Method"),
     ];
     const escape = (v: any) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const rows = list.map((a: any) => {
       const f = a.providerFinancials ?? {};
+      const rawPatient = `${a.patient?.firstName || ""} ${a.patient?.lastName || ""}`.trim();
       return [
         a.id, a.date, a.startTime, a.endTime || "",
-        `${a.patient?.firstName || ""} ${a.patient?.lastName || ""}`.trim(),
-        a.service?.name || "", a.visitType, a.status,
+        rawPatient ? localizePersonName(rawPatient, i18n.language) : "",
+        a.service?.name ? localizeMedicalTerm(a.service.name, t, i18n.language) : "",
+        a.visitType ? reportVisitTypeLabel(t, a.visitType) : "",
+        a.status ? reportStatusLabel(t, a.status) : "",
         f.providerGrossPayoutLocal ?? "", f.providerCommissionLocal ?? "",
         f.providerNetEarningsLocal ?? f.providerNetEarningsDisplay ?? "",
-        a.payment?.status || "", a.payment?.paymentMethod || "",
+        a.payment?.status ? reportStatusLabel(t, a.payment.status) : "",
+        a.payment?.paymentMethod ? reportPaymentMethodLabel(t, a.payment.paymentMethod) : "",
       ];
     });
-    const csv = [headers, ...rows].map((r) => r.map(escape).join(",")).join("\n");
+    const csv = "\uFEFF" + [headers, ...rows].map((r) => r.map(escape).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -391,7 +410,7 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
             />
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <p className="font-medium">{appointment.patient?.firstName} {appointment.patient?.lastName}</p>
+                <p className="font-medium">{localizePersonName(`${appointment.patient?.firstName ?? ""} ${appointment.patient?.lastName ?? ""}`.trim(), activeLng)}</p>
                 {a.appointmentNumber && <CopyApptNumber apptNumber={a.appointmentNumber} apptId={appointment.id} />}
               </div>
               <div className="flex items-center gap-3 text-sm text-muted-foreground flex-wrap">
@@ -448,7 +467,7 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
             <div className="flex items-start gap-2 text-muted-foreground min-w-0">
               <MapPin className="h-4 w-4 mt-0.5 shrink-0" />
               <span className="truncate" data-testid={`text-address-${appointment.id}`}>
-                {a.patientAddress || `${lat?.toFixed(5)}, ${lng?.toFixed(5)}`}
+                {a.patientAddress ? localizePlace(a.patientAddress, activeLng) : `${lat?.toFixed(5)}, ${lng?.toFixed(5)}`}
               </span>
             </div>
             {directionsUrl && (
@@ -530,7 +549,7 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
             {appointment.status === "completed" && (
               (appointment as any).invoiceGenerated ? (
                 <Button size="sm" variant="outline" asChild data-testid={`button-download-invoice-${appointment.id}`}>
-                  <a href={`/api/invoices/by-appointment/${appointment.id}/download`} target="_blank" rel="noreferrer">
+                  <a href={`/api/invoices/by-appointment/${appointment.id}/download?lang=${encodeURIComponent(activeLng)}`} target="_blank" rel="noreferrer">
                     <FileText className="h-3 w-3 mr-1" />{t("provider_dashboard.download_invoice", "Download invoice")}
                   </a>
                 </Button>
@@ -650,8 +669,9 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
                   </div>
                   <div className="space-y-2">
                     {pendingList.map((a) => {
-                      const patientName = `${a.patient?.firstName ?? ""} ${a.patient?.lastName ?? ""}`.trim() || "Member";
-                      const svcName = (a as any).service?.name || a.serviceId || "";
+                      const rawPatientName = `${a.patient?.firstName ?? ""} ${a.patient?.lastName ?? ""}`.trim();
+                      const patientName = rawPatientName ? localizePersonName(rawPatientName, activeLng) : t("clinical.patient", "Member");
+                      const svcName = (a as any).service?.name ? localizeMedicalTerm((a as any).service.name, t) : (a.serviceId || "");
                       const isUpdatingThis = updateStatusMutation.isPending && (updateStatusMutation.variables as any)?.id === a.id;
                       return (
                         <div key={a.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg bg-white dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 px-3 py-2" data-testid={`inbox-row-${a.id}`}>
@@ -1014,7 +1034,7 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
                                 className="w-full text-left text-xs p-1.5 rounded bg-primary/10 hover:bg-primary/20 border border-primary/20 transition-colors"
                                 data-testid={`week-appt-${a.id}`}>
                                 <div className="font-medium truncate">{a.startTime}</div>
-                                <div className="truncate text-muted-foreground">{(a as any).service?.name || t("provider_dashboard.appointment", "Appointment")}</div>
+                                <div className="truncate text-muted-foreground">{(a as any).service?.name ? localizeMedicalTerm((a as any).service.name, t) : t("provider_dashboard.appointment", "Appointment")}</div>
                               </button>
                             ))}
                           </div>
@@ -1079,7 +1099,7 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
               <div className="grid grid-cols-2 gap-3 text-sm">
                 <div>
                   <p className="text-muted-foreground">{t("provider_dashboard.patient_label", "Member")}</p>
-                  <p className="font-medium">{selectedAppt.patient?.firstName} {selectedAppt.patient?.lastName}</p>
+                  <p className="font-medium">{localizePersonName(`${selectedAppt.patient?.firstName ?? ""} ${selectedAppt.patient?.lastName ?? ""}`.trim(), activeLng)}</p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">{t("provider_dashboard.status_label", "Status")}</p>
@@ -1103,11 +1123,11 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
                 </div>
                 <div>
                   <p className="text-muted-foreground">{t("provider_dashboard.visit_type_label", "Visit type")}</p>
-                  <p className="font-medium capitalize">{selectedAppt.visitType}</p>
+                  <p className="font-medium capitalize">{t(`provider_dashboard.type_${selectedAppt.visitType}`, selectedAppt.visitType)}</p>
                 </div>
                 <div>
                   <p className="text-muted-foreground">{t("provider_dashboard.service_label", "Service")}</p>
-                  <p className="font-medium">{(selectedAppt as any).service?.name || "—"}</p>
+                  <p className="font-medium">{(selectedAppt as any).service?.name ? localizeMedicalTerm((selectedAppt as any).service.name, t) : "—"}</p>
                 </div>
                 {(selectedAppt as any).providerFinancials && (
                   <div>
@@ -1143,7 +1163,7 @@ export function ProviderAppointmentsTabs({ providerData, highlightApptId, active
               {(selectedAppt as any).patientAddress && (
                 <div>
                   <p className="text-muted-foreground text-sm">{t("provider_dashboard.address_label", "Address")}</p>
-                  <p className="text-sm">{(selectedAppt as any).patientAddress}</p>
+                  <p className="text-sm">{localizePlace((selectedAppt as any).patientAddress, activeLng)}</p>
                 </div>
               )}
               {(selectedAppt as any).appointmentNumber && (

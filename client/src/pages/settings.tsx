@@ -99,7 +99,11 @@ export default function Settings() {
   const updateCurrency = useMutation({
     mutationFn: async (preferredCurrency: string) =>
       apiRequest("PATCH", "/api/auth/profile", { preferredCurrency }),
-    onSuccess: async () => {
+    onSuccess: async (_res, preferredCurrency) => {
+      try {
+        window.localStorage.setItem("preferredCurrency", preferredCurrency);
+        window.dispatchEvent(new CustomEvent("goldenlife:currency-change"));
+      } catch {}
       await refreshUser();
       toast({ title: t("settings_page.currency_updated"), description: t("settings_page.currency_updated_desc") });
     },
@@ -250,7 +254,7 @@ export default function Settings() {
       <Header />
       <main className="flex-1 container mx-auto px-4 py-8 max-w-2xl">
         <PageBreadcrumbs
-          items={[{ label: "Home", href: "/" }, { label: t("settings_page.title", "Settings") }]}
+          items={[{ label: t("common.home", "Home"), href: "/" }, { label: t("settings_page.title", "Settings") }]}
           fallback="/"
         />
         <div className="flex items-center justify-between mb-8 gap-4 flex-wrap">
@@ -485,7 +489,7 @@ export default function Settings() {
                   <CardTitle className="text-lg">{t("patient_sweep.settings_timezone_title", "Time zone")}</CardTitle>
                 </div>
                 <CardDescription>
-                  Used to display appointment times and send reminders in your local time.
+                  {t("patient_sweep.settings_timezone_desc", "Used to display appointment times and send reminders in your local time.")}
                 </CardDescription>
               </CardHeader>
               <CardContent>
@@ -498,7 +502,7 @@ export default function Settings() {
                   onChange={(e) => updateTimezone.mutate(e.target.value)}
                 >
                   <option value="">
-                    Auto-detect ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+                    {t("patient_sweep.settings_timezone_auto", "Auto-detect ({{tz}})", { tz: Intl.DateTimeFormat().resolvedOptions().timeZone })}
                   </option>
                   {timezoneOptions.map((tz) => (
                     <option key={tz.value} value={tz.value}>{tz.label}</option>

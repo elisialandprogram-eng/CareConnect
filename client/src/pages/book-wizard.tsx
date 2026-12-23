@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { QK } from "@/lib/query-keys";
 import { localizeMedicalTerm } from "@/lib/medical-localization";
+import { localizeClinicName, localizePersonName, localizePlace } from "@shared/display-localization";
 import { useLocation, useSearch } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
@@ -88,12 +89,12 @@ function clearDraft() {
 }
 
 /* ── Helpers ─────────────────────────────────────────────────────── */
-function providerDisplayName(p?: Provider | null): string {
+function providerDisplayName(p?: Provider | null, lang = "en"): string {
   if (!p) return "";
-  if (p.accountType === "clinic" && p.clinicName) return p.clinicName;
+  if (p.accountType === "clinic" && p.clinicName) return localizeClinicName(p.clinicName, lang);
   const fn = p.firstName ?? p.user?.firstName ?? "";
   const ln = p.lastName ?? p.user?.lastName ?? "";
-  return `${fn} ${ln}`.trim();
+  return localizePersonName(`${fn} ${ln}`.trim(), lang);
 }
 
 function providerAvatarUrl(p?: Provider | null): string | undefined {
@@ -180,7 +181,7 @@ function StepBar({ step, t }: { step: number; t: (key: string, fallback: string)
             {label}
           </span>
           {i < stepLabels.length - 1 && (
-            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground mx-1" />
+            <ChevronRight className="h-3.5 w-3.5 text-muted-foreground mx-1 rtl:rotate-180" />
           )}
         </div>
       ))}
@@ -190,14 +191,15 @@ function StepBar({ step, t }: { step: number; t: (key: string, fallback: string)
 
 /* ── Main ────────────────────────────────────────────────────────── */
 export default function BookWizard() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const activeLng = (i18n.language || "en").split("-")[0];
   const localize = (value: unknown) => localizeMedicalTerm(value, t);
   usePageTitle(t("booking.wizard.step_booking", "Book Appointment"));
   const [, navigate] = useLocation();
   const search = useSearch();
   const queryParams = useMemo(() => new URLSearchParams(search), [search]);
   const { toast } = useToast();
-  const { format: fmtMoney, convert: convertToLocal, code: preferredCurrencyCode } = useCurrency();
+  const { format: fmtMoney, formatConverted, convert: convertToLocal, code: preferredCurrencyCode } = useCurrency();
   const { user, isAuthenticated, isLoading: authLoading, refreshUser } = useAuth();
 
   const initialProviderId = queryParams.get("providerId");
@@ -708,8 +710,9 @@ export default function BookWizard() {
   const canvasProvider: CanvasProvider | undefined = selectedProvider
     ? {
         id: selectedProvider.id,
-        displayName: providerDisplayName(selectedProvider),
-        title: selectedProvider.professionalTitle ?? undefined,
+        displayName: providerDisplayName(selectedProvider, activeLng),
+        title: selectedProvider.professionalTitle ? localize(selectedProvider.professionalTitle) : undefined,
+        specialization: selectedProvider.specialization ? localize(selectedProvider.specialization) : undefined,
         rating: selectedProvider.rating ?? undefined,
         reviewCount: selectedProvider.totalReviews ?? undefined,
         providerType: selectedProvider.providerType ?? undefined,
@@ -735,7 +738,7 @@ export default function BookWizard() {
                 { label: t("common.home", "Home"), href: "/" },
                 { label: t("booking.wizard.providers_breadcrumb", "Providers"), href: "/providers" },
                 ...(selectedProvider
-                  ? [{ label: providerDisplayName(selectedProvider), href: `/providers/${selectedProvider.id}` }]
+                  ? [{ label: providerDisplayName(selectedProvider, activeLng), href: `/providers/${selectedProvider.id}` }]
                   : []),
                 { label: t("booking.wizard.book_appointment_breadcrumb", "Book appointment") },
               ]}
@@ -781,11 +784,11 @@ export default function BookWizard() {
                 <div className="space-y-3">
                   {providers.map(p => {
                     const isSelected = selectedProvider?.id === p.id;
-                    const name   = providerDisplayName(p);
+                    const name   = providerDisplayName(p, activeLng);
                     const avatar = providerAvatarUrl(p);
                     const feeVal = Number((p as any).minServicePrice ?? 0);
                     const provCurrCode = getCurrencyConfigForCountry((p as any).countryCode)?.code ?? "USD";
-                    const fee    = feeVal > 0 ? formatInCurrency(feeVal, provCurrCode) : null;
+                    const fee    = feeVal > 0 ? formatConverted(feeVal, provCurrCode) : null;
                     return (
                       <button
                         key={p.id}
@@ -798,7 +801,7 @@ export default function BookWizard() {
                         }}
                         data-testid={`provider-card-${p.id}`}
                         className={cn(
-                          "w-full text-left rounded-xl border p-4 flex items-center gap-4 transition-all hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary",
+                          "w-full text-start rounded-xl border p-4 flex items-center gap-4 transition-all hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary",
                           isSelected
                             ? "border-primary bg-primary/5 shadow-sm"
                             : "border-border hover:border-primary/40 bg-card",
@@ -831,23 +834,23 @@ export default function BookWizard() {
                             <span className="font-semibold text-sm truncate">{name}</span>
                             {p.professionalTitle && (
                               <Badge variant="secondary" className="text-xs shrink-0">
-                                {p.professionalTitle}
+                                {localize(p.professionalTitle)}
                               </Badge>
                             )}
                           </div>
                           {(p.displayTitle || p.display_title || p.specialization || p.providerSubcategory || p.provider_subcategory) && (
                             <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                              <Stethoscope className="h-3 w-3 inline mr-1" />
+                              <Stethoscope className="h-3 w-3 inline me-1" />
                               {[
                                 p.displayTitle || p.display_title || p.providerSubcategory || p.provider_subcategory,
                                 p.specialization,
-                              ].filter(Boolean).join(" · ")}
+                              ].filter(Boolean).map((v) => localize(v)).join(" · ")}
                             </p>
                           )}
                           <div className="flex items-center gap-3 mt-1.5 text-xs text-muted-foreground flex-wrap">
                             {p.city && (
                               <span className="flex items-center gap-1">
-                                <MapPin className="h-3 w-3" />{p.city}
+                                <MapPin className="h-3 w-3" />{localizePlace(p.city, activeLng)}
                               </span>
                             )}
                             {p.rating && (
@@ -883,7 +886,7 @@ export default function BookWizard() {
                   {t(
                     "booking.wizard.choose_service_desc",
                     "Select the service you need from {{provider}}.",
-                    { provider: providerDisplayName(selectedProvider) },
+                    { provider: providerDisplayName(selectedProvider, activeLng) },
                   )}
                 </p>
               </div>
@@ -903,7 +906,7 @@ export default function BookWizard() {
                     const isSelected = selectedService?.id === svc.id;
                     const name     = localize(svc.subService?.name ?? (svc as any).name ?? t("booking.service", "Service"));
                     const svcCurrency = (svc as any).currency ?? quoteCurrency ?? "USD";
-                    const price    = svc.price ? formatInCurrency(Number(svc.price), svcCurrency) : null;
+                    const price    = svc.price ? formatConverted(Number(svc.price), svcCurrency) : null;
                     const duration = svc.subService?.durationMinutes;
                     // Service-level locationMode takes priority over provider-level serviceModes
                      const svcLocMode = (svc as any).locationMode ?? svc.subService?.locationMode ?? "both";
@@ -920,7 +923,7 @@ export default function BookWizard() {
                         }}
                         data-testid={`service-card-${svc.id}`}
                         className={cn(
-                          "w-full text-left rounded-xl border p-4 flex items-start gap-4 transition-all hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary",
+                          "w-full text-start rounded-xl border p-4 flex items-start gap-4 transition-all hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary",
                           isSelected
                             ? "border-primary bg-primary/5 shadow-sm"
                             : "border-border hover:border-primary/40 bg-card",
@@ -933,7 +936,7 @@ export default function BookWizard() {
                           </div>
                           {svc.subService?.description && (
                             <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
-                              {svc.subService.description}
+                              {localize(svc.subService.description)}
                             </p>
                           )}
                           <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground flex-wrap">
@@ -1040,7 +1043,6 @@ export default function BookWizard() {
                 </p>
                 <div className="flex gap-2 overflow-x-auto pb-2 -mx-1 px-1">
                   {calendarDays.map(day => {
-                    const d = new Date(day + "T12:00:00");
                     const isSelected = selectedDate === day;
                     const isToday = day === todayStr;
                     return (
@@ -1050,16 +1052,21 @@ export default function BookWizard() {
                         onClick={() => { setSelectedDate(day); setSelectedSlot(null); }}
                         data-testid={`date-btn-${day}`}
                         className={cn(
-                          "shrink-0 w-14 py-2 rounded-xl border text-center transition-all",
+                          "shrink-0 min-w-[3.75rem] px-2 py-2 rounded-xl border text-center transition-all",
                           isSelected
                             ? "bg-primary text-primary-foreground border-primary shadow-sm"
                             : "border-border hover:border-primary/50 bg-card",
                         )}
                       >
-                        <div className="text-[10px] uppercase font-medium opacity-70">
-                          {formatDate(d, { weekday: "short" })}
+                        <div className="text-[10px] uppercase font-medium opacity-70 whitespace-nowrap">
+                          {formatDate(day, { weekday: "short" })}
                         </div>
-                        <div className="text-base font-bold">{d.getDate()}</div>
+                        <div className="text-base font-bold">
+                          {formatDate(day, { day: "numeric" })}
+                        </div>
+                        <div className="text-[10px] opacity-75 whitespace-nowrap">
+                          {formatDate(day, { month: "short" })}
+                        </div>
                         {isToday && !isSelected && (
                           <div className="w-1.5 h-1.5 rounded-full bg-primary mx-auto mt-0.5" />
                         )}
@@ -1076,7 +1083,12 @@ export default function BookWizard() {
                     {t("booking.wizard.available_slots", "Available slots")}
                     {" — "}
                     <span className="normal-case font-normal">
-                      {formatDate(selectedDate + "T12:00:00", { weekday: "long", month: "long", day: "numeric" })}
+                      {formatDate(
+                        selectedDate,
+                        activeLng === "fa"
+                          ? { weekday: "long", year: "numeric", month: "long", day: "numeric" }
+                          : { weekday: "long", month: "long", day: "numeric" },
+                      )}
                     </span>
                   </p>
                   {loadingSlots ? (
@@ -1134,7 +1146,7 @@ export default function BookWizard() {
               disabled={step === 0}
               data-testid="button-wizard-back"
             >
-              <ChevronLeft className="h-4 w-4 mr-1" />
+              <ChevronLeft className="h-4 w-4 me-1 rtl:rotate-180" />
               {t("common.back", "Back")}
             </Button>
 
@@ -1145,7 +1157,7 @@ export default function BookWizard() {
                 data-testid="button-wizard-next"
               >
                 {t("common.next", "Next")}
-                <ChevronRight className="h-4 w-4 ml-1" />
+                <ChevronRight className="h-4 w-4 ms-1 rtl:rotate-180" />
               </Button>
             ) : !selectedSlot ? (
               <p className="text-xs text-muted-foreground italic">
